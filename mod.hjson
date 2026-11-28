@@ -1,17 +1,17 @@
 #the mod name as displayed in-game
-displayName: "Kotlin Mod Template"
+displayName: "Sector Production Overview"
 
 #the internal name of your mod
-name: "example-kotlin-mod"
+name: "sector-production-overview"
 
 #your name
-author: "You"
+author: "123456"
 
 #the fully qualified main class of the mod
-main: "example.ExampleKotlinMod"
+main: "main.SectorProductionMod"
 
 #the mod description as seen in the mod dialog
-description: "A Mindustry Kotlin mod template."
+description: "在单个窗口中显示每个占领区块的资源生产速率及发射，接收速率。点击区块名称可以直接跳转到对应区块。Display the resource production rate and transmission/reception rate of each occupied block in a single window. Clicking on the block name can directly redirect to the corresponding block."
 
 #the mod version
 version: 1.0
