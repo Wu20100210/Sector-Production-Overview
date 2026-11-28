@@ -27,7 +27,7 @@ val sdkRoot: String? = System.getenv("ANDROID_HOME")
         } else null
     }
 val isWindows = System.getProperty("os.name").lowercase().contains("windows")
-val modArtifactName = project.name
+val modArtifactName = "Sector-Production-Overview"
 
 plugins{
     kotlin("jvm") version "2.3.20"
@@ -172,7 +172,7 @@ val deploy = tasks.register("deploy", Jar::class){
     dependsOn(jarAndroid)
     dependsOn(tasks.jar)
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    archiveFileName.set("$modArtifactName.jar")
+    archiveFileName.set("Sector-Production-Overview.jar")
 
     // 关键修改：用闭包包裹，延迟到执行阶段再解压 zipTree
     from({
@@ -181,12 +181,10 @@ val deploy = tasks.register("deploy", Jar::class){
             zipTree(layout.buildDirectory.file("libs/${modArtifactName}Android.jar").get().asFile)
         )
     })
-
     doLast{
         delete(
             layout.buildDirectory.file("libs/${modArtifactName}Desktop.jar"),
             layout.buildDirectory.file("libs/${modArtifactName}Android.jar")
         )
     }
-
 }

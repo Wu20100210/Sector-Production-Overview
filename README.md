@@ -1,50 +1,54 @@
-# Sector Production Overview
+# 区块产量总览（Sector Production Overview）
 
-A Mindustry Kotlin mod that shows the production of every captured sector **of the current planet** in one window.
+一个 Mindustry Kotlin Mod：在同一个窗口里查看**当前星球**所有已占领区块的资源产量。
 
-Open the planet map (`N` by default in campaign), pick the planet you want to inspect, then press the
-**产量总览 / Production Overview** button at the top of the screen. The window shows:
+## 使用
 
-- the combined production, launches and receives of all captured sectors on that planet (per item, per minute);
-- every captured sector with its **产量 / output**, **发射 / launch** (export) and **接收 / receive**
-  (import) rates — launch/receive rows are hidden when a sector has none;
-- where a sector launches to (`→ destination`) and which sectors send resources to it (`← sources`);
-- a warning icon for sectors that are under attack;
-- a sort bar: **名称 / 产量 / 发射 / 接收**, where the resource button next to **名称** chooses *which
-  single resource* the numeric sorts are based on. Clicking the active entry flips ascending/descending
-  order. By default the most produced resource on the planet is picked automatically; the picker lists
-  the resources that actually appear on the planet;
-- click a sector's name (or its icon) to close the window and jump to that sector on the planet map.
+在战役中按 `N`（默认键位）打开星球地图，选择要查看的星球，然后点击屏幕顶部的「产量总览」按钮。窗口会显示：
 
-Values are the same per-sector statistics the vanilla sector stats panel uses (averaged over the last
-second of simulation), so idle bases show up as having no recorded production. The UI is localized
-(`assets/bundles/bundle.properties` and `bundle_zh_CN.properties`).
+- 该星球所有已占领区块的**总产量、总发射、总接收**（按资源分类，单位为每分钟）；
+- 每个已占领区块的**产量**、**发射**（出口）和**接收**（进口）速率；没有发射/接收的区块会自动隐藏对应行；
+- 区块发射到哪个目的地（`→ 目的地`），以及有哪些区块向它发射资源（`← 来源`）；
+- 遭到攻击的区块带红色警告图标；
+- 排序栏：**名称 / 产量 / 发射 / 接收**，其中「名称」后面的资源按钮用于选择按**哪一种资源**排序。再次点击当前排序项、或点击箭头按钮，可切换升序/降序。默认自动选择该星球产量最高的资源，资源列表只列出该星球实际出现的资源；
+- 点击区块名称（或图标）即可关闭窗口，并跳转到星球地图上对应的区块。
 
-The project is based on the Mindustry Kotlin Mod Template, so the build instructions below still apply.
+数据与游戏自带的区块统计面板同口径（每秒刷新一次的平均值，显示为每分钟），因此闲置基地会显示「暂无产量记录」。
+界面已做中英文本地化（`assets/bundles/bundle.properties`、`bundle_zh_CN.properties`）。
 
-## Building for Desktop Testing
+## 安装
 
-1. Install JDK 17.
-2. Run `gradlew jar` [1].
-3. Your mod jar will be in the `build/libs` directory. **Only use this version for testing on desktop. It will not work with Android.**
-To build an Android-compatible version, you need the Android SDK. You can either let Github Actions handle this, or set it up yourself. See steps below.
+把构建出的 jar 放进 Mindustry 的 `mods` 目录（桌面端通常为 `%APPDATA%\Mindustry\mods`），启动游戏，在战役里按 `N` 打开星球地图即可看到「产量总览」按钮。
 
-## Building through Github Actions
+## 项目结构
 
-This repository is set up with Github Actions CI to automatically build the mod for you every commit. This requires a Github repository, for obvious reasons.
-To get a jar file that works for every platform, do the following:
-1. Make a Github repository with your mod name, and upload the contents of this repo to it. Perform any modifications necessary, then commit and push. 
-2. Check the "Actions" tab on your repository page. Select the most recent commit in the list. If it completed successfully, there should be a download link under the "Artifacts" section. 
-3. Click the download link (should be the name of your repo). Import the jar contained within in Mindustry. This version should work both on Android and Desktop.
+- `src/main/` — Kotlin 源码：`SectorProductionMod`（Mod 入口）、`SectorProductionOverview`（总览窗口与排序）、`SectorProductionUi`（星球地图上的入口按钮）
+- `assets/bundles/` — 中英文案
+- `mod.hjson` — Mod 清单（最小游戏版本 160）
 
-## Building Locally
+## 构建
 
-Building locally takes more time to set up, but shouldn't be a problem if you've done Android development before.
-1. Download the Android SDK, unzip it and set the `ANDROID_HOME` environment variable to its location.
-2. Make sure you have API level 30 installed, as well as any recent version of build tools (e.g. 30.0.1)
-3. Add a build-tools folder to your PATH. For main, if you have `30.0.1` installed, that would be `$ANDROID_HOME/build-tools/30.0.1`.
-4. Run `gradlew deploy`. If you did everything correctlly, this will create a jar file in the `build/libs` directory that can be run on both Android and desktop. 
+本项目基于 Mindustry Kotlin Mod Template，下面的说明都适用。
 
---- 
+### 桌面测试构建
 
-*[1]* *On Linux/Mac it's `./gradlew`, but if you're using Linux I assume you know how to run executables properly anyway.*  
+1. 安装 JDK 17。
+2. 运行 `gradlew jar`（Linux/macOS 下为 `./gradlew jar`）。
+3. 生成的 jar 位于 `build/libs` 目录。**这个版本只用于桌面测试，不能用于 Android。**
+
+### 通过 GitHub Actions 构建（全平台）
+
+仓库已配置 GitHub Actions，每次提交都会自动构建 Mod。这需要把项目放到 GitHub 仓库里：
+
+1. 在 GitHub 上创建仓库，上传本仓库内容，按需修改后提交并推送。
+2. 打开仓库页面的「Actions」标签，选择列表中最近的一次提交。如果构建成功，「Artifacts」区域会出现下载链接。
+3. 下载该 artifact（名称通常为仓库名），解压后把里面的 jar 导入 Mindustry。这个版本在 Android 和桌面上都能用。
+
+### 本地全平台构建
+
+本地构建的配置步骤稍多，做过 Android 开发的话应该不难：
+
+1. 下载 Android SDK，解压后把 `ANDROID_HOME` 环境变量指向它的位置。
+2. 安装一个平台（如 `android-34`）以及任意较新的 build-tools（如 `34.0.0`）。
+3. 把 build-tools 目录加入 `PATH`，例如 `%ANDROID_HOME%\build-tools\34.0.0`（Linux/macOS 为 `$ANDROID_HOME/build-tools/34.0.0`）。
+4. 运行 `gradlew deploy`。一切正常的话，`build/libs` 下会生成同时适用于 Android 和桌面的 jar。
