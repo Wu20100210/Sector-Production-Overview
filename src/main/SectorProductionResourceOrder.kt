@@ -1,11 +1,15 @@
 package main
 
 import arc.Core
+import arc.scene.event.DragListener
+import arc.scene.event.InputEvent
+import arc.scene.event.Touchable
 import arc.scene.style.TextureRegionDrawable
 import arc.scene.ui.ScrollPane
 import arc.scene.ui.layout.Scl
 import arc.scene.ui.layout.Table
 import arc.util.Scaling
+import kotlin.math.roundToInt
 import mindustry.Vars
 import mindustry.gen.Icon
 import mindustry.type.Item
@@ -81,7 +85,7 @@ object SectorProductionResourceOrder{
             val height = (screenHeight * 0.55f).coerceIn(240f, 620f)
 
             cont.add("[lightgray]" + Core.bundle.get("sectorprod.resourceOrder.info",
-                "Resources are listed in this order in the output, launch and receive lines. Use the arrows to move a resource."))
+                "Resources are listed in this order in the total, output, launch and receive lines. Drag the handle to move a resource."))
                 .width(width).wrap().left().pad(8f).fontScale(0.9f).row()
 
             pane = cont.pane(list).width(width).height(height).top().get()
@@ -104,13 +108,42 @@ object SectorProductionResourceOrder{
                 val row = Table()
                 row.left()
 
+                //drag handle: grabbing it moves the row vertically, releasing it applies the new position
+                val handle = Table()
+                handle.background(Styles.black6)
+                handle.touchable = Touchable.enabled
+                handle.image(Icon.list).size(22f)
+                handle.addListener(object : DragListener(){
+                    //consume the gesture so the surrounding scroll pane does not scroll at the same time
+                    override fun touchDown(event: InputEvent, x: Float, y: Float, pointer: Int, button: Int): Boolean{
+                        val handled = super.touchDown(event, x, y, pointer, button)
+                        if(handled) event.stop()
+                        return handled
+                    }
+
+                    override fun drag(event: InputEvent, x: Float, y: Float, pointer: Int){
+                        row.setTranslation(0f, event.stageY - stageTouchDownY)
+                    }
+
+                    override fun dragStop(event: InputEvent, x: Float, y: Float, pointer: Int){
+                        val step = (row.height + 4f).coerceAtLeast(48f)
+                        //dragging up moves the resource towards the front of the list
+                        val shift = -((event.stageY - stageTouchDownY) / step).roundToInt()
+                        row.setTranslation(0f, 0f)
+
+                        val to = (index + shift).coerceIn(0, order.size - 1)
+                        if(to != index) move(index, to)
+                    }
+
+                    override fun cancel(){
+                        super.cancel()
+                        row.setTranslation(0f, 0f)
+                    }
+                })
+                row.add(handle).size(40f).padRight(8f)
+
                 row.image(TextureRegionDrawable(item.uiIcon)).scaling(Scaling.fit).size(24f).padRight(8f)
                 row.add(item.localizedName).left().growX().minWidth(120f)
-
-                row.button(Icon.up, Styles.squarei, Runnable { move(index, index - 1) })
-                    .size(40f).pad(2f).disabled(index == 0)
-                row.button(Icon.down, Styles.squarei, Runnable { move(index, index + 1) })
-                    .size(40f).pad(2f).disabled(index == order.size - 1)
 
                 list.add(row).growX().pad(2f).row()
             }

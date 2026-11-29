@@ -12,12 +12,28 @@ object SectorProductionSettings{
     private const val perSecondKey = "sectorprod-units-per-second"
     /** When true, resource values use fixed-width columns so they line up vertically. */
     private const val alignColumnsKey = "sectorprod-align-columns"
+    /** When true, the mod checks for a newer release on startup. */
+    private const val updateCheckKey = "sectorprod-update-check"
+    /** When true, update checks and downloads go through a GitHub mirror. */
+    private const val updateMirrorKey = "sectorprod-update-mirror"
+    /** Version that the player chose to skip in the update dialog. */
+    private const val skippedUpdateKey = "sectorprod-skipped-update"
 
     private var installed = false
 
     fun perSecond(): Boolean = Core.settings.getBool(perSecondKey, false)
 
-    fun alignColumns(): Boolean = Core.settings.getBool(alignColumnsKey, true)
+    fun alignColumns(): Boolean = Core.settings.getBool(alignColumnsKey, false)
+
+    fun updateCheck(): Boolean = Core.settings.getBool(updateCheckKey, true)
+
+    fun updateMirror(): Boolean = Core.settings.getBool(updateMirrorKey, true)
+
+    fun skippedUpdate(): String = Core.settings.getString(skippedUpdateKey, "")
+
+    fun skipUpdate(version: String){
+        Core.settings.put(skippedUpdateKey, version)
+    }
 
     /** Adds the mod's settings page. The overview reads these values whenever it is rebuilt. */
     fun install(){
@@ -29,12 +45,23 @@ object SectorProductionSettings{
             Icon.production
         ) { table: SettingsTable ->
             table.checkPref(perSecondKey, false)
-            table.checkPref(alignColumnsKey, true)
+            table.checkPref(alignColumnsKey, false)
+            table.checkPref(updateCheckKey, true)
+            table.checkPref(updateMirrorKey, true)
 
-            //a plain button row, implemented as a custom setting so it survives settings rebuilds
+            //plain button rows, implemented as custom settings so they survive settings rebuilds
             table.pref(object : SettingsTable.Setting("sectorprod-resource-order"){
                 override fun add(table: SettingsTable){
                     val button = table.button(title, Icon.list, Runnable { SectorProductionResourceOrder.showDialog() })
+                        .height(45f).minWidth(240f).left().padTop(7f).get()
+                    addDesc(button)
+                    table.row()
+                }
+            })
+
+            table.pref(object : SettingsTable.Setting("sectorprod-check-updates"){
+                override fun add(table: SettingsTable){
+                    val button = table.button(title, Icon.refresh, Runnable { SectorProductionUpdateChecker.check(true) })
                         .height(45f).minWidth(240f).left().padTop(7f).get()
                     addDesc(button)
                     table.row()

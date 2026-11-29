@@ -273,12 +273,17 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         body.add(head).padTop(2f).row()
 
         //totals for the whole planet
-        val columns = (((Core.graphics.getWidth() / Scl.scl(1f)) - 130f) / 120f).toInt().coerceIn(2, 6)
+        val screenWidth = Core.graphics.getWidth() / Scl.scl(1f)
         val perSecond = SectorProductionSettings.perSecond()
         val aligned = SectorProductionSettings.alignColumns()
+        //aligned columns need room for an icon, a value and its unit, so fewer and wider columns are used
+        val compactColumns = (((screenWidth - 130f) / 120f).toInt()).coerceIn(2, 6)
+        val alignedColumns = (((screenWidth - 180f) / 150f).toInt()).coerceIn(2, 6)
+        val columns = if(aligned) alignedColumns else compactColumns
+        val cellWidth = if(aligned) ((screenWidth - 180f) / columns).coerceIn(150f, 220f) else 0f
         val customOrder = SectorProductionResourceOrder.isCustom()
         val options = DisplayOptions(
-            perSecond, aligned, columns, customOrder,
+            perSecond, aligned, columns, cellWidth, customOrder,
             if(customOrder) SectorProductionResourceOrder.orderIds() else IntArray(0)
         )
         addTotalLine(Core.bundle.get("sectorprod.total", "Total production"), totalProduction, options)
@@ -401,8 +406,6 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
 
         val perSecond = options.perSecond
         val suffix = " " + Core.bundle.get(if(perSecond) "sectorprod.persec" else "sectorprod.perminute", if(perSecond) "/s" else "/min")
-        //fixed column width, large enough for an icon plus a typical value and unit
-        val cellWidth = 120f
         var count = 0
 
         for(index in shown){
@@ -417,8 +420,8 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
                 val chip = Table()
                 chip.left()
                 chip.image(item.uiIcon).scaling(Scaling.fit).size(20f).padRight(3f)
-                chip.add(text).color(color).width(cellWidth - 26f).right()
-                table.add(chip).width(cellWidth).left()
+                chip.add(text).color(color).width(options.cellWidth - 26f).right()
+                table.add(chip).width(options.cellWidth).left()
             }else{
                 table.image(item.uiIcon).scaling(Scaling.fit).size(20f).padRight(3f)
                 table.add(text).color(color).padRight(12f)
@@ -515,6 +518,7 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         val perSecond: Boolean,
         val aligned: Boolean,
         val columns: Int,
+        val cellWidth: Float,
         val customOrder: Boolean,
         val order: IntArray
     )

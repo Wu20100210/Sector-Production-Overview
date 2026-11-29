@@ -15,6 +15,7 @@ class SectorProductionMod : Mod(){
         Events.on(ClientLoadEvent::class.java){
             SectorProductionSettings.install()
             SectorProductionUi.install()
+            SectorProductionUpdateChecker.autoCheck()
         }
     }
 }
