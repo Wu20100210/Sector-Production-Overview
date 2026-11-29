@@ -37,8 +37,10 @@ import kotlin.math.abs
  * is available.
  *
  * Rates are the ones the game itself records per sector (averaged over the last second of
- * simulation) and are shown per minute, like the vanilla sector stats panel. Sectors with a core
- * but no recorded output are listed as well, so idle bases are visible at a glance.
+ * simulation) and are shown per minute by default, like the vanilla sector stats panel. The
+ * mod settings can switch them to per second and make the resource values form aligned columns.
+ * Sectors with a core but no recorded output are listed as well, so idle bases are visible at a
+ * glance.
  */
 class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", "Sector Production Overview")){
 
@@ -272,11 +274,18 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
 
         //totals for the whole planet
         val columns = (((Core.graphics.getWidth() / Scl.scl(1f)) - 130f) / 120f).toInt().coerceIn(2, 6)
-        addTotalLine(Core.bundle.get("sectorprod.total", "Total production"), totalProduction, columns)
-        if(totalLaunch.any { abs(it) >= showThreshold }) addTotalLine(Core.bundle.get("sectorprod.totalLaunch", "Total launches"), totalLaunch, columns)
-        if(totalReceive.any { abs(it) >= showThreshold }) addTotalLine(Core.bundle.get("sectorprod.totalReceive", "Total receives"), totalReceive, columns)
+        val perSecond = SectorProductionSettings.perSecond()
+        val aligned = SectorProductionSettings.alignColumns()
+        val customOrder = SectorProductionResourceOrder.isCustom()
+        val options = DisplayOptions(
+            perSecond, aligned, columns, customOrder,
+            if(customOrder) SectorProductionResourceOrder.orderIds() else IntArray(0)
+        )
+        addTotalLine(Core.bundle.get("sectorprod.total", "Total production"), totalProduction, options)
+        if(totalLaunch.any { abs(it) >= showThreshold }) addTotalLine(Core.bundle.get("sectorprod.totalLaunch", "Total launches"), totalLaunch, options)
+        if(totalReceive.any { abs(it) >= showThreshold }) addTotalLine(Core.bundle.get("sectorprod.totalReceive", "Total receives"), totalReceive, options)
 
-        body.add("[lightgray]" + Core.bundle.get("sectorprod.note", "Rates are per minute, based on each sector's last recorded stats."))
+        body.add("[lightgray]" + noteText(perSecond))
             .padLeft(6f).padTop(2f).fontScale(0.85f).row()
 
         sortRows(rows)
@@ -284,9 +293,9 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         for(row in rows){
             body.add(sectorHeader(row.sector)).padTop(10f).tooltip("@sectorprod.jump").row()
 
-            addSectorLine(Core.bundle.get("sectorprod.production", "Output"), row.production, columns, null)
-            if(row.hasLaunch) addSectorLine(Core.bundle.get("sectorprod.launch", "Launch"), row.launch, columns, destinationText(row.sector))
-            if(row.hasReceive) addSectorLine(Core.bundle.get("sectorprod.receive", "Receive"), row.receive, columns, sourcesText(row.sector, planet))
+            addSectorLine(Core.bundle.get("sectorprod.production", "Output"), row.production, options, null)
+            if(row.hasLaunch) addSectorLine(Core.bundle.get("sectorprod.launch", "Launch"), row.launch, options, destinationText(row.sector))
+            if(row.hasReceive) addSectorLine(Core.bundle.get("sectorprod.receive", "Receive"), row.receive, options, sourcesText(row.sector, planet))
         }
     }
 
@@ -338,27 +347,27 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         return sum
     }
 
-    private fun addTotalLine(label: String, rates: FloatArray, columns: Int){
+    private fun addTotalLine(label: String, rates: FloatArray, options: DisplayOptions){
         val line = Table()
         line.left()
         line.add("[accent]" + label).padRight(8f).top()
 
         val chips = Table()
         chips.left()
-        addChips(chips, rates, true, columns)
+        addChips(chips, rates, true, options)
         line.add(chips).left()
 
         body.add(line).padLeft(6f).padTop(4f).row()
     }
 
-    private fun addSectorLine(label: String, rates: FloatArray, columns: Int, extra: String?){
+    private fun addSectorLine(label: String, rates: FloatArray, options: DisplayOptions, extra: String?){
         val line = Table()
         line.left()
         line.add("[lightgray]" + label).width(70f).padRight(4f).top()
 
         val chips = Table()
         chips.left()
-        addChips(chips, rates, false, columns)
+        addChips(chips, rates, false, options)
         line.add(chips).left()
 
         if(extra != null){
@@ -368,12 +377,21 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         body.add(line).padLeft(34f).row()
     }
 
-    private fun addChips(table: Table, rates: FloatArray, sorted: Boolean, columns: Int){
+    private fun addChips(table: Table, rates: FloatArray, sorted: Boolean, options: DisplayOptions){
         val items = Vars.content.items()
         val shown = ArrayList<Int>()
 
-        for(i in 0 until items.size){
-            if(abs(rates[i]) >= showThreshold) shown.add(i)
+        if(options.customOrder){
+            //player-defined order wins over the automatic order, including the rate sorting of totals
+            for(index in options.order){
+                if(abs(rates[index]) >= showThreshold) shown.add(index)
+            }
+        }else{
+            for(i in 0 until items.size){
+                if(abs(rates[i]) >= showThreshold) shown.add(i)
+            }
+
+            if(sorted) shown.sortByDescending { rates[it] }
         }
 
         if(shown.isEmpty()){
@@ -381,23 +399,44 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
             return
         }
 
-        if(sorted) shown.sortByDescending { rates[it] }
-
-        val suffix = " " + Core.bundle.get("sectorprod.perminute", "/min")
+        val perSecond = options.perSecond
+        val suffix = " " + Core.bundle.get(if(perSecond) "sectorprod.persec" else "sectorprod.perminute", if(perSecond) "/s" else "/min")
+        //fixed column width, large enough for an icon plus a typical value and unit
+        val cellWidth = 120f
         var count = 0
 
         for(index in shown){
             val item = items.get(index)
-            val perMinute = rates[index] * 60f
+            val value = if(perSecond) rates[index] else rates[index] * 60f
+            //per-second values need one more decimal to keep the same precision as per-minute rates
+            val text = Strings.fixed(value, if(perSecond) 3 else 1) + suffix
+            val color = if(value < 0f) Pal.remove else Color.lightGray
 
-            table.image(item.uiIcon).scaling(Scaling.fit).size(20f).padRight(3f)
-            table.add(Strings.fixed(perMinute, 1) + suffix)
-                .color(if(perMinute < 0f) Pal.remove else Color.lightGray)
-                .padRight(12f)
+            if(options.aligned){
+                //each value gets its own fixed-width cell, so the numbers form aligned vertical columns
+                val chip = Table()
+                chip.left()
+                chip.image(item.uiIcon).scaling(Scaling.fit).size(20f).padRight(3f)
+                chip.add(text).color(color).width(cellWidth - 26f).right()
+                table.add(chip).width(cellWidth).left()
+            }else{
+                table.image(item.uiIcon).scaling(Scaling.fit).size(20f).padRight(3f)
+                table.add(text).color(color).padRight(12f)
+            }
 
             count++
-            if(count % columns == 0) table.row()
+            if(count % options.columns == 0) table.row()
         }
+    }
+
+    /** Localized note explaining the unit of the displayed rates. */
+    private fun noteText(perSecond: Boolean): String{
+        val unit = if(perSecond)
+            Core.bundle.get("sectorprod.unit.persec", "per second")
+        else
+            Core.bundle.get("sectorprod.unit.perminute", "per minute")
+
+        return Core.bundle.get("sectorprod.note", "Rates are shown {0}, based on each sector's last recorded stats.").replace("{0}", unit)
     }
 
     private fun sectorHeader(sector: Sector): Table{
@@ -470,6 +509,15 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         if(Vars.state.isGame()) return Vars.state.getPlanet()
         return null
     }
+
+    /** Options shared by all resource lines of one rebuild. */
+    private class DisplayOptions(
+        val perSecond: Boolean,
+        val aligned: Boolean,
+        val columns: Int,
+        val customOrder: Boolean,
+        val order: IntArray
+    )
 
     private class Row(
         val sector: Sector,

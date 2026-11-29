@@ -13,6 +13,7 @@ class SectorProductionMod : Mod(){
 
         //client-side only; the overview reads campaign save data and needs the game UI
         Events.on(ClientLoadEvent::class.java){
+            SectorProductionSettings.install()
             SectorProductionUi.install()
         }
     }
