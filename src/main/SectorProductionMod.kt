@@ -17,7 +17,6 @@ class SectorProductionMod : Mod(){
             SectorProductionZoom.installSpeed()
             SectorProductionSettings.install()
             SectorProductionUi.install()
-            SectorProductionMusicUi.install()
             SectorProductionUpdateChecker.autoCheck()
         }
     }

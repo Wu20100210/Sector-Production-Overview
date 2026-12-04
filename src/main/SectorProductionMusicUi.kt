@@ -7,7 +7,6 @@ import arc.scene.ui.Slider
 import arc.scene.ui.layout.Scl
 import arc.scene.ui.layout.Table
 import arc.util.Log
-import arc.util.Timer
 import mindustry.Vars
 import mindustry.gen.Icon
 import mindustry.ui.FileChooser
@@ -39,27 +38,28 @@ object SectorProductionMusicUi{
         player?.let { if(it.isShown) it.refresh() }
     }
 
-    /** Starts the background tick that advances the playlist. Call once on load. */
-    fun install(){
-        if(ticker != null) return
-        ticker = Timer.schedule(Runnable { SectorProductionMusic.update() }, 0f, 0.5f)
-    }
-
-    private var ticker: Timer.Task? = null
-
-    /** Copies a picked file into the music folder so it can be played on every platform. */
-    private fun importFile(file: Fi){
+    /**
+     * Adds a picked file to the playlist by its own path.
+     *
+     * The file is never copied or moved: it is opened from where it already lives when playback
+     * starts, which is what makes both the desktop and Android file pickers usable without
+     * touching the music folder.
+     */
+    private fun addPickedFile(file: Fi){
         try{
-            val folder = SectorProductionMusic.musicFolder()
-            val target = folder.child(file.name())
-            file.copyTo(target)
+            if(!file.exists() || file.isDirectory){
+                Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.missing",
+                    "This file is no longer available."))
+                return
+            }
 
-            SectorProductionMusic.refreshPlaylist()
+            SectorProductionMusic.addTrack(file)
+            SectorProductionMusic.playFile(file)
             refresh()
         }catch(e: Throwable){
-            Log.err("Failed to import audio file", e)
-            Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.importFailed",
-                "Could not import this file. Copy it into the music folder instead."))
+            Log.err("Failed to add audio file", e)
+            Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.addFailed",
+                "Could not open this file as audio."))
         }
     }
 
@@ -165,21 +165,37 @@ object SectorProductionMusicUi{
             val files = SectorProductionMusic.playlistFiles()
             if(files.isEmpty()){
                 list.add("[lightgray]" + Core.bundle.get("sectorprod.music.empty",
-                    "No audio files yet. Use the import button, or copy ogg/mp3/wav/flac files into the music folder."))
+                    "No audio files yet. Use the add button, or put ogg/mp3/wav/flac files into the music folder."))
                     .width(width - 20f).wrap().left().pad(8f)
                 return
             }
 
             val currentName = SectorProductionMusic.currentName()
+            val folder = SectorProductionMusic.musicFolder().absolutePath()
 
             for(file in files){
                 val playing = file.nameWithoutExtension() == currentName
                 val label = (if(playing) "[accent]" else "[lightgray]") + file.nameWithoutExtension()
 
-                list.button(label, Styles.flatTogglet, Runnable {
-                    SectorProductionMusic.playFile(file)
+                val row = Table()
+                row.left()
+                row.button(label, Styles.flatTogglet, Runnable {
+                    if(!SectorProductionMusic.playFile(file)){
+                        Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.addFailed",
+                            "Could not open this file as audio."))
+                    }
                     refresh()
-                }).width(width - 20f).height(44f).left().pad(2f).row()
+                }).width(width - 78f).height(44f).left().pad(2f)
+
+                //files added by hand can be removed from the list; folder files stay
+                if(!file.absolutePath().startsWith(folder)){
+                    row.button(Icon.trashSmall, Styles.squarei, Runnable {
+                        SectorProductionMusic.removeTrack(file)
+                        refresh()
+                    }).size(44f).pad(2f).tooltip("@sectorprod.music.remove")
+                }
+
+                list.add(row).width(width - 20f).left().row()
             }
         }
 
@@ -191,7 +207,7 @@ object SectorProductionMusicUi{
             val lines = SectorProductionMusic.lyricsOfCurrent()
             if(lines.isEmpty()){
                 lyricPanel.add("[gray]" + Core.bundle.get("sectorprod.music.noLyrics",
-                    "No embedded lyrics found in this file.")).left().pad(8f)
+                    "No lyrics found for this track. Playback continues normally.")).left().pad(8f)
                 return
             }
 
@@ -252,7 +268,7 @@ object SectorProductionMusicUi{
             }).tooltip("@sectorprod.music.refresh")
 
             buttons.button(Icon.download, Styles.squarei, Runnable { openImport() })
-                .tooltip("@sectorprod.music.import")
+                .tooltip("@sectorprod.music.add")
 
             val volume = Slider(0f, 1f, 0.01f, false)
             volume.setValue(SectorProductionMusic.trackVolume())
@@ -266,12 +282,12 @@ object SectorProductionMusicUi{
             try{
                 val extensions = SectorProductionMusic.extensions
                 FileChooser.open(*extensions).submit { file ->
-                    if(file != null) importFile(file)
+                    if(file != null) addPickedFile(file)
                 }
             }catch(e: Throwable){
                 Log.err("Failed to open the file picker", e)
                 Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.pickerFailed",
-                    "Could not open the file picker. Copy the audio file into the music folder instead."))
+                    "Could not open the file picker. Put the audio file into the music folder instead."))
             }
         }
     }

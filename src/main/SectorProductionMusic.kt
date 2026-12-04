@@ -5,27 +5,35 @@ import arc.audio.Music
 import arc.files.Fi
 import arc.util.Log
 import arc.util.Timer
+import java.io.ByteArrayOutputStream
 import mindustry.Vars
 
 /**
- * Plays local audio files from a folder inside the game's data directory.
+ * Plays local audio files without copying them anywhere.
  *
- * Audio is decoded by the game's own SoLoud stream loader, so every format Mindustry can play
- * works the same way here (wav, ogg, mp3, flac). The file picker and the folder listing both run
- * on the desktop and on Android, because the folder lives in the data directory, which is
- * writable on both platforms.
+ * Tracks come from two places: every supported file in the `music` folder inside the game's data
+ * directory, and any file the player picks with the add button. Picked files are remembered by
+ * their absolute path and opened only when playback starts; the audio engine streams them from
+ * that path (it may keep a temporary decode cache of its own, but the original file is never
+ * moved or duplicated into the music folder).
  *
- * Track metadata is read from the file bytes without any external library: ID3v2 frames for
- * embedded lyrics (USLT/SYLT), `LYRICS`/`UNSYNCEDLYRICS` Vorbis comments for OGG/FLAC, and an
- * `.lrc` file next to the audio file as a fallback.
+ * Lyrics are read from the same file at playback time: ID3v2 `USLT`/`SYLT` frames, Vorbis
+ * `LYRICS`/`UNSYNCEDLYRICS` comments, or a `.lrc` file next to the track. A track without any
+ * lyrics still plays normally; the player simply shows that no lyrics were found.
  */
 object SectorProductionMusic{
 
-    /** Folder inside the data directory that holds the tracks. */
+    /** Folder inside the data directory that is scanned for tracks. */
     const val folderName = "music"
 
     /** Extensions the game's decoder is expected to handle. */
     val extensions = arrayOf("ogg", "mp3", "wav", "flac", "m4a")
+
+    /** Absolute paths of tracks the player added by hand, newline separated. */
+    private const val addedKey = "sectorprod-music-added"
+
+    /** How much of a file is scanned for Vorbis comments. */
+    private const val vorbisScanBytes = 1024 * 1024
 
     private var current: Music? = null
     private var currentFile: Fi? = null
@@ -37,12 +45,14 @@ object SectorProductionMusic{
 
     /** Parsed lyrics of the current track, empty when the file has none. */
     private var lyrics: List<LyricLine> = emptyList()
+    /** Why the current track has no lyrics, for the player window. */
+    private var lyricsMissing = false
     private var lyricTimer: Timer.Task? = null
 
     /** A single lyric line, with its time in seconds when the file provides one. */
     class LyricLine(val time: Float, val text: String)
 
-    /** @return the folder that holds local tracks; it is created on first access. */
+    /** @return the folder that holds scanned tracks; it is created on first access. */
     fun musicFolder(): Fi{
         val folder = Core.settings.getDataDirectory().child(folderName)
         if(!folder.exists()) folder.mkdirs()
@@ -58,6 +68,7 @@ object SectorProductionMusic{
     fun currentPosition(): Float = current?.position ?: 0f
 
     fun currentLength(): Float = current?.length ?: 0f
+
     fun trackVolume(): Float = volume
 
     fun setVolume(value: Float){
@@ -74,55 +85,139 @@ object SectorProductionMusic{
 
     fun lyricsOfCurrent(): List<LyricLine> = lyrics
 
+    /** @return true when the current track has no lyrics at all. */
+    fun currentHasNoLyrics(): Boolean = lyricsMissing
+
     /** @return the line that is playing at [time], or null when the track has no timed lyrics. */
     fun lyricAt(time: Float): String?{
-        val timed = lyrics.filter { it.time >= 0f }
-        if(timed.isEmpty()) return null
+        if(lyrics.isEmpty()) return null
 
         var result: String? = null
-        for(line in timed){
+        for(line in lyrics){
+            if(line.time < 0f) continue
             if(line.time <= time) result = line.text else break
         }
         return result
     }
 
-    /** @return the plain lyrics of the current track, for files without timestamps. */
-    fun plainLyrics(): List<String> = lyrics.filter { it.time < 0f }.map { it.text }
+    //region playlist
 
-    //region playback
-
-    /** Loads every supported file in the music folder. */
+    /**
+     * Rebuilds the playlist from the music folder plus the files added by hand.
+     *
+     * Missing added files are dropped silently, so a playlist copied from another machine does not
+     * leave dead entries behind.
+     */
     fun refreshPlaylist(): ArrayList<Fi>{
-        val folder = musicFolder()
         val found = ArrayList<Fi>()
+        val seen = HashSet<String>()
 
-        for(file in folder.list()){
-            if(file.isDirectory) continue
-            if(file.extension().lowercase() in extensions) found.add(file)
+        val folder = musicFolder()
+        if(folder.exists()){
+            for(file in folder.list()){
+                if(file.isDirectory) continue
+                if(!isAudio(file)) continue
+                if(seen.add(file.absolutePath())) found.add(file)
+            }
+        }
+
+        for(path in addedPaths()){
+            val file = Core.files.absolute(path)
+            if(!file.exists() || file.isDirectory) continue
+            if(seen.add(file.absolutePath())) found.add(file)
         }
 
         found.sortBy { it.nameWithoutExtension().lowercase() }
         playlist = found
 
-        if(playlistIndex >= playlist.size) playlistIndex = -1
+        //keep the pointer on the playing track, even if the list order changed
+        val playing = currentFile
+        playlistIndex = if(playing != null){
+            playlist.indexOfFirst { it.absolutePath() == playing.absolutePath() }
+        }else if(playlistIndex >= playlist.size){
+            -1
+        }else{
+            playlistIndex
+        }
+
         return playlist
     }
 
     fun playlistFiles(): ArrayList<Fi> = playlist
 
-    fun playFile(file: Fi){
+    /** Adds [file] to the playlist by path; the file itself is left where it is. */
+    fun addTrack(file: Fi){
+        if(!isAudio(file)){
+            Log.warn("Not an audio file: @", file)
+            return
+        }
+
+        val path = file.absolutePath()
+        val existing = playlist.firstOrNull { it.absolutePath() == path }
+
+        if(existing == null){
+            playlist.add(file)
+            playlist.sortBy { it.nameWithoutExtension().lowercase() }
+        }
+
+        saveAddedPaths()
+        playlistIndex = playlist.indexOfFirst { it.absolutePath() == path }
+    }
+
+    /** Removes [file] from the playlist without touching the file on disk. */
+    fun removeTrack(file: Fi){
+        val path = file.absolutePath()
+        playlist.removeAll { it.absolutePath() == path }
+
+        val added = addedPaths()
+        if(added.remove(path)) Core.settings.put(addedKey, added.joinToString("\n"))
+
+        if(playlistIndex >= playlist.size) playlistIndex = -1
+    }
+
+    private fun isAudio(file: Fi): Boolean = file.extension().lowercase() in extensions
+
+    private fun addedPaths(): ArrayList<String>{
+        val raw = Core.settings.getString(addedKey, "")
+        if(raw.isBlank()) return ArrayList()
+
+        val result = ArrayList<String>()
+        for(line in raw.split('\n')){
+            val path = line.trim()
+            if(path.isNotEmpty()) result.add(path)
+        }
+        return result
+    }
+
+    /** Stores every playlist entry that lives outside the music folder. */
+    private fun saveAddedPaths(){
+        val folder = musicFolder().absolutePath()
+        val paths = playlist
+            .map { it.absolutePath() }
+            .filter { !it.startsWith(folder) }
+
+        Core.settings.put(addedKey, paths.joinToString("\n"))
+    }
+
+    //endregion
+
+    //region playback
+
+    /** Opens [file] and starts playing it; the file is read from its own location. */
+    fun playFile(file: Fi): Boolean{
         stop()
 
         val music = try{
             Core.audio.newMusic(file)
         }catch(e: Throwable){
             Log.err("Failed to load local music: $file", e)
-            return
+            return false
         }
 
         if(!music.valid()){
             Log.warn("Unsupported audio file: @", file)
-            return
+            music.dispose()
+            return false
         }
 
         music.setVolume(volume)
@@ -133,26 +228,29 @@ object SectorProductionMusic{
         currentFile = file
         playlistIndex = playlist.indexOfFirst { it.absolutePath() == file.absolutePath() }
 
+        //read the lyrics now; a track without them plays exactly the same
         lyrics = Lyrics.read(file)
-        startLyricTimer()
+        lyricsMissing = lyrics.isEmpty()
+
+        startTicker()
+        return true
     }
 
     fun play(){
         val music = current
         if(music != null){
             music.play()
-            startLyricTimer()
+            startTicker()
             return
         }
 
-        //nothing loaded yet: start with the first track of the folder
         if(playlist.isEmpty()) refreshPlaylist()
         if(playlist.isNotEmpty()) playFile(playlist.first())
     }
 
     fun pause(){
         current?.pause(true)
-        stopLyricTimer()
+        stopTicker()
     }
 
     fun togglePause(){
@@ -166,7 +264,8 @@ object SectorProductionMusic{
         current = null
         currentFile = null
         lyrics = emptyList()
-        stopLyricTimer()
+        lyricsMissing = false
+        stopTicker()
     }
 
     /** Skips forward by one track, wrapping around. */
@@ -203,14 +302,15 @@ object SectorProductionMusic{
 
     fun isRepeat(): Boolean = repeat
 
-    /** Called every frame while a track is loaded, to advance the playlist and lyrics. */
+    /** Advances the playlist when a track ends and keeps the game's music silent. */
     fun update(){
         val music = current ?: return
 
         //keep the game's own music out of the way while a local track is playing
         if(Vars.control.sound.isPlaying()) Vars.control.sound.stop()
 
-        if(!music.isPlaying() && music.length > 0f && music.position >= music.length - 0.05f){
+        val length = music.length
+        if(!music.isPlaying() && length > 0f && music.position >= length - 0.05f){
             if(repeat && playlist.size <= 1){
                 music.setPosition(0f)
                 music.play()
@@ -222,17 +322,16 @@ object SectorProductionMusic{
 
     //endregion
 
-    //region lyrics timer
+    //region ticker
 
-    private fun startLyricTimer(){
+    private fun startTicker(){
         if(lyricTimer != null) return
 
-        //the lyric label is refreshed by the UI itself; this timer only guards against a track
-        //ending while the window is closed
-        lyricTimer = Timer.schedule(Runnable { update() }, 0f, 1f)
+        //advances the playlist when a track ends, even while the player window is closed
+        lyricTimer = Timer.schedule(Runnable { update() }, 0f, 0.5f)
     }
 
-    private fun stopLyricTimer(){
+    private fun stopTicker(){
         lyricTimer?.cancel()
         lyricTimer = null
     }
@@ -242,38 +341,41 @@ object SectorProductionMusic{
     /**
      * Reads lyrics from audio files.
      *
-     * The parsing is deliberately small: it only looks for the tags that actually store lyrics,
-     * and it never fails on a malformed file (the result is simply "no lyrics").
+     * Only the tags that actually store lyrics are looked at, and any problem simply means "no
+     * lyrics": the track still plays.
      */
     object Lyrics{
 
         fun read(file: Fi): List<LyricLine>{
-            return try{
-                val bytes = file.readBytes()
-                if(bytes.isEmpty()) return emptyList()
+            //sidecar first: an .lrc next to the track is explicit and cheap to read
+            fromSidecar(file)?.let { return it }
 
-                val fromTag = fromId3(bytes) ?: fromVorbis(file)
-                fromTag ?: fromLrcFile(file) ?: emptyList()
+            return try{
+                fromId3(file) ?: fromVorbis(file) ?: emptyList()
             }catch(e: Throwable){
                 Log.err("Failed to read lyrics from $file", e)
                 emptyList()
             }
         }
 
-        /** @return the raw lyric text stored in an ID3v2 tag, or null. */
-        private fun fromId3(bytes: ByteArray): List<LyricLine>?{
+        /** @return the ID3v2 lyrics, or null when the file has none. */
+        private fun fromId3(file: Fi): List<LyricLine>?{
+            val header = readPrefix(file, 10)
+            if(header.size < 10) return null
+            if(header[0] != 'I'.code.toByte() || header[1] != 'D'.code.toByte() || header[2] != '3'.code.toByte()) return null
+
+            val major = header[3].toInt()
+            val flags = header[5].toInt()
+            val tagSize = syncSafe(header, 6)
+
+            //read the tag only, not the audio data that follows it
+            val bytes = readPrefix(file, 10 + tagSize)
             if(bytes.size < 10) return null
-            if(bytes[0] != 'I'.code.toByte() || bytes[1] != 'D'.code.toByte() || bytes[2] != '3'.code.toByte()) return null
 
-            val major = bytes[3].toInt()
-            val flags = bytes[5].toInt()
-            val size = syncSafe(bytes, 6)
+            var pos = 10
+            if((flags and 0x40) != 0 && bytes.size > pos + 4) pos += 4 + readInt(bytes, pos)
 
-            var offset = 10
-            if((flags and 0x40) != 0 && bytes.size > offset + 4) offset += 4 + readInt(bytes, offset)
-
-            val end = (offset + size).coerceAtMost(bytes.size)
-            var pos = offset
+            val end = (10 + tagSize).coerceAtMost(bytes.size)
 
             while(pos + 10 <= end){
                 val id = String(bytes, pos, 4, Charsets.ISO_8859_1)
@@ -282,12 +384,12 @@ object SectorProductionMusic{
                 val frameSize = if(major >= 4) syncSafe(bytes, pos + 4) else readInt(bytes, pos + 4)
                 if(frameSize <= 0 || pos + 10 + frameSize > end) break
 
-                if(id == "USLT"){
+                if(id == "USLT" || id == "SYLT"){
                     val text = decodeLyricFrame(bytes, pos + 10, frameSize, encoding(bytes, pos + 10))
-                    if(text.isNotBlank()) return parse(text)
-                }else if(id == "SYLT"){
-                    val text = decodeLyricFrame(bytes, pos + 10, frameSize, encoding(bytes, pos + 10))
-                    if(text.isNotBlank()) return parse(text)
+                    if(text.isNotBlank()){
+                        val parsed = parse(text)
+                        if(parsed.isNotEmpty()) return parsed
+                    }
                 }
 
                 pos += 10 + frameSize
@@ -305,7 +407,6 @@ object SectorProductionMusic{
         private fun decodeLyricFrame(bytes: ByteArray, start: Int, size: Int, encoding: Int): String{
             if(size < 5) return ""
 
-            //encoding(1) + language(3) + descriptor (null terminated)
             var pos = start + 4
             val end = start + size
 
@@ -333,35 +434,59 @@ object SectorProductionMusic{
 
         /** @return lyrics from a Vorbis comment block (OGG/FLAC), or null. */
         private fun fromVorbis(file: Fi): List<LyricLine>?{
-            val bytes = file.readBytes()
-            val marker = "LYRICS=".toByteArray(Charsets.ISO_8859_1)
-            val alt = "UNSYNCEDLYRICS=".toByteArray(Charsets.ISO_8859_1)
+            val bytes = readPrefix(file, vorbisScanBytes)
+            if(bytes.isEmpty()) return null
 
-            for(target in arrayOf(marker, alt)){
+            val markers = arrayOf(
+                "LYRICS=".toByteArray(Charsets.ISO_8859_1),
+                "UNSYNCEDLYRICS=".toByteArray(Charsets.ISO_8859_1)
+            )
+
+            for(target in markers){
                 val index = indexOf(bytes, target)
                 if(index < 0) continue
 
-                //the comment runs until the next NUL or the end of the block
+                //the comment runs until the next NUL or the end of the scanned block
                 var end = index + target.size
                 while(end < bytes.size && bytes[end] != 0.toByte()) end++
 
                 if(end <= index + target.size) continue
+
                 val text = String(bytes, index + target.size, end - index - target.size, Charsets.UTF_8)
-                if(text.isNotBlank()) return parse(text)
+                if(text.isNotBlank()){
+                    val parsed = parse(text)
+                    if(parsed.isNotEmpty()) return parsed
+                }
             }
 
             return null
         }
 
         /** @return lyrics from a file named like the track with an `.lrc` or `.txt` extension. */
-        private fun fromLrcFile(file: Fi): List<LyricLine>?{
+        private fun fromSidecar(file: Fi): List<LyricLine>?{
+            val parent = try{
+                file.parent()
+            }catch(e: Throwable){
+                null
+            }
+
+            if(parent == null) return null
+
             for(extension in arrayOf("lrc", "txt")){
-                val sidecar = file.parent().child(file.nameWithoutExtension() + "." + extension)
+                val sidecar = try{
+                    parent.child(file.nameWithoutExtension() + "." + extension)
+                }catch(e: Throwable){
+                    continue
+                }
+
                 if(!sidecar.exists()) continue
 
                 try{
                     val text = sidecar.readString()
-                    if(text.isNotBlank()) return parse(text)
+                    if(text.isNotBlank()){
+                        val parsed = parse(text)
+                        if(parsed.isNotEmpty()) return parsed
+                    }
                 }catch(e: Throwable){
                     Log.err("Failed to read $sidecar", e)
                 }
@@ -381,7 +506,7 @@ object SectorProductionMusic{
 
                 val matches = stamp.findAll(line).toList()
                 if(matches.isEmpty()){
-                    //no timestamp: treat as plain text, unless it is an ID3/LRC metadata tag
+                    //no timestamp: plain text, unless it is an LRC metadata tag
                     if(!line.startsWith("[") && !line.startsWith("{")) lines.add(LyricLine(-1f, line))
                     continue
                 }
@@ -409,7 +534,33 @@ object SectorProductionMusic{
             return lines
         }
 
+        /** Reads at most [maxBytes] from the start of [file]; a failure returns no bytes. */
+        private fun readPrefix(file: Fi, maxBytes: Int): ByteArray{
+            if(maxBytes <= 0) return ByteArray(0)
+
+            return try{
+                file.read().use { input ->
+                    val out = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0
+
+                    while(total < maxBytes){
+                        val read = input.read(buffer, 0, minOf(buffer.size, maxBytes - total))
+                        if(read <= 0) break
+                        out.write(buffer, 0, read)
+                        total += read
+                    }
+
+                    out.toByteArray()
+                }
+            }catch(e: Throwable){
+                Log.err("Failed to read $file", e)
+                ByteArray(0)
+            }
+        }
+
         private fun syncSafe(bytes: ByteArray, at: Int): Int{
+            if(at + 3 >= bytes.size) return 0
             return ((bytes[at].toInt() and 0x7F) shl 21) or
                 ((bytes[at + 1].toInt() and 0x7F) shl 14) or
                 ((bytes[at + 2].toInt() and 0x7F) shl 7) or
@@ -417,6 +568,7 @@ object SectorProductionMusic{
         }
 
         private fun readInt(bytes: ByteArray, at: Int): Int{
+            if(at + 3 >= bytes.size) return 0
             return ((bytes[at].toInt() and 0xFF) shl 24) or
                 ((bytes[at + 1].toInt() and 0xFF) shl 16) or
                 ((bytes[at + 2].toInt() and 0xFF) shl 8) or
@@ -424,6 +576,8 @@ object SectorProductionMusic{
         }
 
         private fun indexOf(haystack: ByteArray, needle: ByteArray): Int{
+            if(needle.isEmpty() || haystack.size < needle.size) return -1
+
             outer@ for(i in 0..haystack.size - needle.size){
                 for(j in needle.indices){
                     if(haystack[i + j] != needle[j]) continue@outer
