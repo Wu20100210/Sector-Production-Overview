@@ -26,8 +26,20 @@ object SectorProductionMusic{
     /** Folder inside the data directory that is scanned for tracks. */
     const val folderName = "music"
 
-    /** Extensions the game's decoder is expected to handle. */
-    val extensions = arrayOf("ogg", "mp3", "wav", "flac", "m4a")
+    /** Extensions the player lists; unsupported containers are kept visible so they can be explained. */
+    val extensions = arrayOf("ogg", "mp3", "wav", "flac")
+
+    /**
+     * Containers the engine has no decoder for.
+     *
+     * Mindustry's native audio library is built with dr_wav, dr_mp3 and stb_vorbis only, so
+     * FLAC, M4A/AAC, WMA and Opus cannot be decoded. Keeping them in the list means the player can
+     * show a clear explanation instead of silently ignoring the file.
+     */
+    val unsupportedFormats = setOf("flac", "m4a", "aac", "wma", "opus", "aiff")
+
+    /** Files larger than this are not decoded through the memory fallback. */
+    private const val maxMemoryDecode = 96L * 1024 * 1024
 
     /** Absolute paths of tracks the player added by hand, newline separated. */
     private const val addedKey = "sectorprod-music-added"
@@ -60,7 +72,6 @@ object SectorProductionMusic{
     }
 
     fun isPlaying(): Boolean = current?.isPlaying() == true
-
     fun hasTrack(): Boolean = currentFile != null
 
     fun currentName(): String? = currentFile?.nameWithoutExtension()
@@ -203,22 +214,19 @@ object SectorProductionMusic{
 
     //region playback
 
-    /** Opens [file] and starts playing it; the file is read from its own location. */
+    /**
+     * Opens [file] and starts playing it; the file is read from its own location.
+     *
+     * Two loading paths are tried: the engine's normal file loader, and a memory loader. The
+     * memory fallback matters because the engine copies the file into a temporary path derived
+     * from its own name before opening it natively, which fails for paths that are not
+     * representable in the native file API (for example names with spaces plus CJK characters on
+     * Windows). Decoding the bytes directly avoids that temporary path entirely.
+     */
     fun playFile(file: Fi): Boolean{
         stop()
 
-        val music = try{
-            Core.audio.newMusic(file)
-        }catch(e: Throwable){
-            Log.err("Failed to load local music: $file", e)
-            return false
-        }
-
-        if(!music.valid()){
-            Log.warn("Unsupported audio file: @", file)
-            music.dispose()
-            return false
-        }
+        val music = openMusic(file) ?: return false
 
         music.setVolume(volume)
         music.setLooping(false)
@@ -235,6 +243,96 @@ object SectorProductionMusic{
         startTicker()
         return true
     }
+
+    /** @return a playable music instance for [file], or null when it cannot be decoded. */
+    private fun openMusic(file: Fi): Music?{
+        if(isUnsupportedFormat(file)){
+            Log.warn("Audio format is not supported by the game engine: @", file)
+            return null
+        }
+
+        val path = file.absolutePath()
+        //the engine copies a file into a temporary path derived from its own name before opening
+        //it natively; names with spaces plus non-ASCII characters are not reliably openable that
+        //way on Windows, so those files go through an ASCII-safe temporary copy instead
+        val nonAsciiPath = path.any { it.code > 127 }
+
+        if(!nonAsciiPath){
+            engineMusic(file)?.let { return it }
+        }else{
+            tempCopy(file)?.let { copy ->
+                try{
+                    engineMusic(copy)?.let { return it }
+                }finally{
+                    copy.delete()
+                }
+            }
+        }
+
+        //last resort: decode straight from memory, which needs no file path at all
+        memoryMusic(file)?.let { return it }
+
+        return if(nonAsciiPath) engineMusic(file) else null
+    }
+
+    /**
+     * Copies [file] to a cache file whose name is pure ASCII, keeping its extension so the
+     * decoder still recognises the container.
+     */
+    private fun tempCopy(file: Fi): Fi?{
+        return try{
+            val extension = file.extension().lowercase().ifEmpty { "audio" }
+            val suffix = Integer.toHexString(file.absolutePath().hashCode())
+            val temp = Core.files.cache("sectorprod-music-$suffix.$extension")
+
+            file.copyTo(temp)
+            temp
+        }catch(e: Throwable){
+            Log.err("Failed to prepare a temporary copy of $file", e)
+            null
+        }
+    }
+
+    /** Tries the engine's streaming loader, which handles its own temporary file. */
+    private fun engineMusic(file: Fi): Music?{
+        return try{
+            val music = Core.audio.newMusic(file)
+            if(music.valid()){
+                music
+            }else{
+                music.dispose()
+                null
+            }
+        }catch(e: Throwable){
+            Log.err("Failed to load local music: $file", e)
+            null
+        }
+    }
+
+    /** Decodes the file bytes directly, avoiding any temporary path. */
+    private fun memoryMusic(file: Fi): Music?{
+        val length = try{ file.length() }catch(e: Throwable){ 0L }
+        if(length <= 0L || length > maxMemoryDecode) return null
+
+        return try{
+            val bytes = file.readBytes()
+            val music = Music()
+            music.load(bytes)
+
+            if(music.valid()){
+                music
+            }else{
+                music.dispose()
+                null
+            }
+        }catch(e: Throwable){
+            Log.err("Failed to decode local music: $file", e)
+            null
+        }
+    }
+
+    /** @return true when the file's container is known not to be decodable by the game engine. */
+    fun isUnsupportedFormat(file: Fi): Boolean = file.extension().lowercase() in unsupportedFormats
 
     fun play(){
         val music = current

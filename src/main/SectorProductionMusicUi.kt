@@ -53,14 +53,37 @@ object SectorProductionMusicUi{
                 return
             }
 
+            if(SectorProductionMusic.isUnsupportedFormat(file)){
+                Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.unsupported",
+                    "This audio format cannot be played by the game's audio engine. Convert it to MP3, OGG or WAV first."))
+                return
+            }
+
             SectorProductionMusic.addTrack(file)
-            SectorProductionMusic.playFile(file)
+
+            if(!SectorProductionMusic.playFile(file)){
+                Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.addFailed",
+                    "Could not open this file as audio."))
+            }
+
             refresh()
         }catch(e: Throwable){
             Log.err("Failed to add audio file", e)
             Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.addFailed",
                 "Could not open this file as audio."))
         }
+    }
+
+    /** Shows the right explanation for a track that could not be played. */
+    private fun reportPlayFailure(file: Fi){
+        val message = if(SectorProductionMusic.isUnsupportedFormat(file)){
+            Core.bundle.get("sectorprod.music.unsupported",
+                "This audio format cannot be played by the game's audio engine. Convert it to MP3, OGG or WAV first.")
+        }else{
+            Core.bundle.get("sectorprod.music.addFailed", "Could not open this file as audio.")
+        }
+
+        Vars.ui.showErrorMessage(message)
     }
 
     private class PlayerDialog : BaseDialog(Core.bundle.get("sectorprod.music.title", "Local music")){
@@ -175,17 +198,25 @@ object SectorProductionMusicUi{
 
             for(file in files){
                 val playing = file.nameWithoutExtension() == currentName
+                val supported = !SectorProductionMusic.isUnsupportedFormat(file)
                 val label = (if(playing) "[accent]" else "[lightgray]") + file.nameWithoutExtension()
 
                 val row = Table()
                 row.left()
                 row.button(label, Styles.flatTogglet, Runnable {
-                    if(!SectorProductionMusic.playFile(file)){
-                        Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.addFailed",
-                            "Could not open this file as audio."))
+                    if(!supported){
+                        SectorProductionMusicUi.reportPlayFailure(file)
+                    }else if(!SectorProductionMusic.playFile(file)){
+                        SectorProductionMusicUi.reportPlayFailure(file)
                     }
                     refresh()
                 }).width(width - 78f).height(44f).left().pad(2f)
+
+                //mark containers the game cannot decode, so the list explains itself
+                if(!supported){
+                    row.image(Icon.warningSmall, mindustry.graphics.Pal.remove)
+                        .size(20f).padLeft(4f).tooltip("@sectorprod.music.unsupported")
+                }
 
                 //files added by hand can be removed from the list; folder files stay
                 if(!file.absolutePath().startsWith(folder)){
