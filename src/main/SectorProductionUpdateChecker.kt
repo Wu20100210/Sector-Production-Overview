@@ -29,7 +29,7 @@ object SectorProductionUpdateChecker{
     private const val releasesRepo = "Wu20100210/Sector-Production-Overview"
     private const val remoteVersionUrl = "https://raw.githubusercontent.com/$releasesRepo/master/mod.hjson"
     private const val downloadUrl = "https://github.com/$releasesRepo/releases/latest/download/Sector-Production-Overview.jar"
-    private const val mirrorPrefix = "https://gh-proxy.com/"
+    private const val mirrorPrefix = "https://gh.tinylake.top/"
 
     private val versionPattern = Regex("""(?m)^\s*version\s*:\s*["']?([0-9A-Za-z._+-]+)""")
     private val namePattern = Regex("""(?m)^\s*name\s*:\s*["']?([0-9A-Za-z._+-]+)""")
