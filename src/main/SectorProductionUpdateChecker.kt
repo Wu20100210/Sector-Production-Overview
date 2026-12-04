@@ -29,7 +29,6 @@ object SectorProductionUpdateChecker{
     private const val releasesRepo = "Wu20100210/Sector-Production-Overview"
     private const val remoteVersionUrl = "https://raw.githubusercontent.com/$releasesRepo/master/mod.hjson"
     private const val downloadUrl = "https://github.com/$releasesRepo/releases/latest/download/Sector-Production-Overview.jar"
-    private const val mirrorPrefix = "https://gh.tinylake.top/"
 
     private val versionPattern = Regex("""(?m)^\s*version\s*:\s*["']?([0-9A-Za-z._+-]+)""")
     private val namePattern = Regex("""(?m)^\s*name\s*:\s*["']?([0-9A-Za-z._+-]+)""")
@@ -66,8 +65,9 @@ object SectorProductionUpdateChecker{
         }
 
         val mirror = SectorProductionSettings.updateMirror()
-        val primary = if(mirror) mirrorPrefix + remoteVersionUrl else remoteVersionUrl
-        val fallback = if(mirror) remoteVersionUrl else mirrorPrefix + remoteVersionUrl
+        val prefix = mirrorPrefix()
+        val primary = if(mirror) prefix + remoteVersionUrl else remoteVersionUrl
+        val fallback = if(mirror) remoteVersionUrl else prefix + remoteVersionUrl
         val current = currentVersion()
         val skipped = SectorProductionSettings.skippedUpdate()
 
@@ -178,6 +178,18 @@ object SectorProductionUpdateChecker{
 
     //endregion
 
+    /**
+     * @return the configured mirror prefix with a trailing slash, or the built-in default when the
+     * player restored the defaults or typed something that is not a usable URL.
+     */
+    private fun mirrorPrefix(): String{
+        val raw = SectorProductionSettings.updateMirrorUrl().trim()
+        if(raw.isEmpty()) return SectorProductionSettings.defaultMirrorUrl
+
+        val withScheme = if(raw.contains("://")) raw else "https://$raw"
+        return if(withScheme.endsWith("/")) withScheme else "$withScheme/"
+    }
+
     private fun currentVersion(): String{
         val loaded = Vars.mods.getMod(SectorProductionMod::class.java)
         return loaded?.meta?.version?.trim().orEmpty().ifEmpty { "0" }
@@ -255,8 +267,9 @@ object SectorProductionUpdateChecker{
         cancelled = false
 
         val mirror = SectorProductionSettings.updateMirror()
-        val primary = if(mirror) mirrorPrefix + downloadUrl else downloadUrl
-        val fallback = if(mirror) downloadUrl else mirrorPrefix + downloadUrl
+        val prefix = mirrorPrefix()
+        val primary = if(mirror) prefix + downloadUrl else downloadUrl
+        val fallback = if(mirror) downloadUrl else prefix + downloadUrl
         val target = Vars.tmpDirectory.child("sectorprod-update.jar")
         if(target.exists()) target.delete()
 

@@ -8,6 +8,9 @@ import mindustry.ui.dialogs.SettingsMenuDialog.SettingsTable
 /** Client-side preferences of the overview, exposed as a category in the game's settings dialog. */
 object SectorProductionSettings{
 
+    /** Mirror used when the player has not configured one of their own. */
+    const val defaultMirrorUrl = "https://gh.tinylake.top/"
+
     /** When true, rates are shown per second instead of per minute. */
     private const val perSecondKey = "sectorprod-units-per-second"
     /** When true, resource values use fixed-width columns so they line up vertically. */
@@ -16,6 +19,8 @@ object SectorProductionSettings{
     private const val updateCheckKey = "sectorprod-update-check"
     /** When true, update checks and downloads go through a GitHub mirror. */
     private const val updateMirrorKey = "sectorprod-update-mirror"
+    /** Mirror site used for update checks, as a URL prefix. Empty means "use the built-in one". */
+    private const val updateMirrorUrlKey = "sectorprod-update-mirror-url"
     /** Version that the player chose to skip in the update dialog. */
     private const val skippedUpdateKey = "sectorprod-skipped-update"
 
@@ -28,6 +33,12 @@ object SectorProductionSettings{
     fun updateCheck(): Boolean = Core.settings.getBool(updateCheckKey, true)
 
     fun updateMirror(): Boolean = Core.settings.getBool(updateMirrorKey, true)
+
+    fun updateMirrorUrl(): String = Core.settings.getString(updateMirrorUrlKey, defaultMirrorUrl)
+
+    fun setUpdateMirrorUrl(url: String){
+        Core.settings.put(updateMirrorUrlKey, url.trim())
+    }
 
     fun skippedUpdate(): String = Core.settings.getString(skippedUpdateKey, "")
 
@@ -48,6 +59,7 @@ object SectorProductionSettings{
             table.checkPref(alignColumnsKey, false)
             table.checkPref(updateCheckKey, true)
             table.checkPref(updateMirrorKey, true)
+            table.textPref(updateMirrorUrlKey, defaultMirrorUrl)
 
             //custom camera zoom range
             SectorProductionZoom.install(table)
