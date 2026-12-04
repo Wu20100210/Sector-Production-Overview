@@ -65,6 +65,15 @@ object SectorProductionSettings{
             SectorProductionZoom.install(table)
 
             //plain button rows, implemented as custom settings so they survive settings rebuilds
+            table.pref(object : SettingsTable.Setting("sectorprod-music-player"){
+                override fun add(table: SettingsTable){
+                    val button = table.button(title, Icon.play, Runnable { SectorProductionMusicUi.showDialog() })
+                        .height(45f).minWidth(240f).left().padTop(7f).get()
+                    addDesc(button)
+                    table.row()
+                }
+            })
+
             table.pref(object : SettingsTable.Setting("sectorprod-display-options"){
                 override fun add(table: SettingsTable){
                     val button = table.button(title, Icon.settings, Runnable { SectorProductionDisplay.showDialog() })

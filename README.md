@@ -22,7 +22,9 @@
 - **自定义显示选项**：可逐项开关星球标题、排序栏、星球总计、产量/发射/接收行、目的地与来源、遭到攻击提示、底部说明，并可隐藏没有产量记录的区块；支持「全部显示」与「恢复默认」；
 - **更新检查**：启动约 3 秒后自动检查发布仓库的新版本，发现更新会弹窗，可**直接在游戏内下载并安装**（带下载进度、校验 jar、自动替换旧版本并提示重启），也可跳过该版本；默认通过 GitHub 镜像访问，也可在设置中**把镜像站换成任意自建/第三方镜像**（填前缀如 `https://gh-proxy.com/`，留空恢复内置）、关闭镜像直连 GitHub，或点「立即检查更新」手动检查。手动检查会先弹出「正在检查更新」，再用对话框显示结果（发现新版本 / 已是最新 / 检查失败），因此在安卓端和主菜单下也能看到反馈；
 - **自定义视野缩放范围**：在设置中调整「最大缩小倍率」和「最大放大倍率」，扩展或收窄游戏内的相机缩放范围，改动即时生效并在重启后保留；
-- **自定义镜头缩放速度**：调整「镜头缩放速度」可放大或缩小每次滚轮/双指缩放的步长（100% 为原版速度），缩放更快或更细腻。
+- **自定义镜头缩放速度**：调整「镜头缩放速度」可放大或缩小每次滚轮/双指缩放的步长（100% 为原版速度），缩放更快或更细腻；
+- **本地音乐播放器**：点击星球地图上的 ▶ 按钮或设置页的「本地音乐播放器」打开，可播放 `音乐文件夹` 中的 ogg / mp3 / wav / flac；支持播放/暂停、上一首/下一首、进度拖动、音量、循环与列表重扫，也可用导入按钮选择文件（自动复制到音乐文件夹，桌面与安卓通用）；
+- **内嵌歌词**：播放时自动读取音频文件里的歌词——ID3v2 的 USLT/SYLT 帧、OGG/FLAC 的 `LYRICS=` 注释，或同名 `.lrc` 文件；带时间轴的歌词会随播放高亮当前行。
 
 数据与游戏自带的区块统计面板同口径（每秒刷新一次的平均值，默认显示为每分钟），因此闲置基地会显示「暂无产量记录」。
 界面已做中英文本地化（`assets/bundles/bundle.properties`、`bundle_zh_CN.properties`）。
@@ -31,9 +33,11 @@
 
 把构建出的 jar 放进 Mindustry 的 `mods` 目录（桌面端通常为 `%APPDATA%\Mindustry\mods`），启动游戏，在战役里按 `N` 打开星球地图即可看到「产量总览」按钮。
 
+本地音乐放在游戏数据目录的 `music` 文件夹里（播放器里的「文件夹」一行会显示完整路径）；点「重新扫描」即可刷新列表。
+
 ## 项目结构
 
-- `src/main/` — Kotlin 源码：`SectorProductionMod`（Mod 入口）、`SectorProductionOverview`（总览窗口、搜索与排序）、`SectorProductionUi`（星球地图上的入口按钮）、`SectorProductionSettings`（设置页与偏好读写）、`SectorProductionResourceOrder`（自定义资源顺序的保存与排序窗口）、`SectorProductionDisplay`（自定义显示选项）、`SectorProductionZoom`（视野缩放范围）、`SectorProductionUpdateChecker`（更新检查、游戏内下载与安装）、`SectorSearch`（名称/拼音匹配）、`SectorPinyinTable`（GB2312 拼音对照表，自动生成）
+- `src/main/` — Kotlin 源码：`SectorProductionMod`（Mod 入口）、`SectorProductionOverview`（总览窗口、搜索与排序）、`SectorProductionUi`（星球地图上的入口按钮）、`SectorProductionSettings`（设置页与偏好读写）、`SectorProductionResourceOrder`（自定义资源顺序的保存与排序窗口）、`SectorProductionDisplay`（自定义显示选项）、`SectorProductionZoom`（视野缩放范围与缩放速度）、`SectorProductionUpdateChecker`（更新检查、游戏内下载与安装）、`SectorSearch`（名称/拼音匹配）、`SectorPinyinTable`（GB2312 拼音对照表，自动生成）、`SectorProductionMusic`（本地音乐播放与歌词解析）、`SectorProductionMusicUi`（播放器窗口）
 - `assets/bundles/` — 中英文案
 - `mod.hjson` — Mod 清单（最小游戏版本 160）
 
