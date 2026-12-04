@@ -9,6 +9,7 @@ import arc.scene.style.TextureRegionDrawable
 import arc.scene.ui.ImageButton
 import arc.scene.ui.ScrollPane
 import arc.scene.ui.TextButton
+import arc.scene.ui.layout.Cell
 import arc.scene.ui.layout.Scl
 import arc.scene.ui.layout.Table
 import arc.struct.ObjectMap
@@ -47,6 +48,9 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
     /** Everything below the sort bar is rebuilt on show / when sorting changes. */
     private val body = Table()
     private val sortBar = Table()
+    /** Fixed row above the list that holds the sort bar while it is enabled. */
+    private val sortHost = Table()
+    private val sortCell: Cell<Table>
     private val pane: ScrollPane
 
     /** Rates below this value (items per second) are treated as zero. */
@@ -66,7 +70,8 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
 
     init{
         cont.top()
-        cont.add(sortBar).left().row()
+        sortCell = cont.add(sortHost).left().growX()
+        cont.row()
         pane = cont.pane(body).grow().top().get()
         pane.setScrollingDisabled(true, false)
         addCloseButton()
@@ -89,6 +94,14 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         sortBar.left()
         sortBar.margin(4f)
         sortButtons.clear()
+
+        //the sort bar is optional; when hidden its row collapses instead of leaving an empty gap
+        sortHost.clear()
+        val showSortBar = SectorProductionDisplay.show(SectorProductionDisplay.Option.sortBar)
+        sortCell.pad(if(showSortBar) 3f else 0f)
+        if(!showSortBar) return
+
+        sortHost.add(sortBar).left().growX()
 
         val screenWidth = Core.graphics.getWidth() / Scl.scl(1f)
         val narrow = screenWidth < 720f
@@ -229,6 +242,7 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         val totalLaunch = FloatArray(items.size)
         val totalReceive = FloatArray(items.size)
         val rows = ArrayList<Row>()
+        val hideIdle = SectorProductionDisplay.show(SectorProductionDisplay.Option.hideIdle)
 
         for(sector in planet.sectors){
             if(!sector.hasBase()) continue
@@ -240,6 +254,8 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
             val productionTotal = collect(sector.info.production, items, production, totalProduction)
             val launchTotal = collect(sector.info.export, items, launch, totalLaunch)
             val receiveTotal = collect(sector.info.imports, items, receive, totalReceive)
+
+            if(hideIdle && production.all { it == 0f } && launch.all { it == 0f } && receive.all { it == 0f }) continue
 
             rows.add(Row(
                 sector, production, launch, receive,
@@ -265,12 +281,14 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         }
 
         //planet header + sector count
-        val head = Table()
-        head.left()
-        head.image(planetIcon(planet)).size(28f).padRight(8f)
-        head.add("[accent]" + planet.localizedName).padRight(8f)
-        head.add("[lightgray]" + Core.bundle.get("sectorprod.count", "{0} captured sectors").replace("{0}", rows.size.toString()))
-        body.add(head).padTop(2f).row()
+        if(SectorProductionDisplay.show(SectorProductionDisplay.Option.header)){
+            val head = Table()
+            head.left()
+            head.image(planetIcon(planet)).size(28f).padRight(8f)
+            head.add("[accent]" + planet.localizedName).padRight(8f)
+            head.add("[lightgray]" + Core.bundle.get("sectorprod.count", "{0} captured sectors").replace("{0}", rows.size.toString()))
+            body.add(head).padTop(2f).row()
+        }
 
         //totals for the whole planet
         val screenWidth = Core.graphics.getWidth() / Scl.scl(1f)
@@ -286,21 +304,31 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
             perSecond, aligned, columns, cellWidth, customOrder,
             if(customOrder) SectorProductionResourceOrder.orderIds() else IntArray(0)
         )
-        addTotalLine(Core.bundle.get("sectorprod.total", "Total production"), totalProduction, options)
-        if(totalLaunch.any { abs(it) >= showThreshold }) addTotalLine(Core.bundle.get("sectorprod.totalLaunch", "Total launches"), totalLaunch, options)
-        if(totalReceive.any { abs(it) >= showThreshold }) addTotalLine(Core.bundle.get("sectorprod.totalReceive", "Total receives"), totalReceive, options)
 
-        body.add("[lightgray]" + noteText(perSecond))
-            .padLeft(6f).padTop(2f).fontScale(0.85f).row()
+        if(SectorProductionDisplay.show(SectorProductionDisplay.Option.totals)){
+            addTotalLine(Core.bundle.get("sectorprod.total", "Total production"), totalProduction, options)
+            if(totalLaunch.any { abs(it) >= showThreshold }) addTotalLine(Core.bundle.get("sectorprod.totalLaunch", "Total launches"), totalLaunch, options)
+            if(totalReceive.any { abs(it) >= showThreshold }) addTotalLine(Core.bundle.get("sectorprod.totalReceive", "Total receives"), totalReceive, options)
+        }
+
+        if(SectorProductionDisplay.show(SectorProductionDisplay.Option.note)){
+            body.add("[lightgray]" + noteText(perSecond))
+                .padLeft(6f).padTop(2f).fontScale(0.85f).row()
+        }
 
         sortRows(rows)
+
+        val showProduction = SectorProductionDisplay.show(SectorProductionDisplay.Option.production)
+        val showLaunch = SectorProductionDisplay.show(SectorProductionDisplay.Option.launch)
+        val showReceive = SectorProductionDisplay.show(SectorProductionDisplay.Option.receive)
+        val showLinks = SectorProductionDisplay.show(SectorProductionDisplay.Option.links)
 
         for(row in rows){
             body.add(sectorHeader(row.sector)).padTop(10f).tooltip("@sectorprod.jump").row()
 
-            addSectorLine(Core.bundle.get("sectorprod.production", "Output"), row.production, options, null)
-            if(row.hasLaunch) addSectorLine(Core.bundle.get("sectorprod.launch", "Launch"), row.launch, options, destinationText(row.sector))
-            if(row.hasReceive) addSectorLine(Core.bundle.get("sectorprod.receive", "Receive"), row.receive, options, sourcesText(row.sector, planet))
+            if(showProduction) addSectorLine(Core.bundle.get("sectorprod.production", "Output"), row.production, options, null)
+            if(showLaunch && row.hasLaunch) addSectorLine(Core.bundle.get("sectorprod.launch", "Launch"), row.launch, options, if(showLinks) destinationText(row.sector) else null)
+            if(showReceive && row.hasReceive) addSectorLine(Core.bundle.get("sectorprod.receive", "Receive"), row.receive, options, if(showLinks) sourcesText(row.sector, planet) else null)
         }
     }
 
@@ -451,7 +479,7 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         t.image(if(icon != null) TextureRegionDrawable(icon) else planetIcon(sector.planet)).size(24f).padRight(6f)
         t.add("[accent]" + sector.name())
 
-        if(sector.isAttacked()){
+        if(sector.isAttacked() && SectorProductionDisplay.show(SectorProductionDisplay.Option.attacked)){
             t.image(Icon.warningSmall, Pal.remove).padLeft(8f)
         }
 

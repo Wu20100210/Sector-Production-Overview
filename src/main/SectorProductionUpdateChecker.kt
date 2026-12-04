@@ -35,8 +35,13 @@ object SectorProductionUpdateChecker{
 
     fun check(manual: Boolean){
         if(!manual && !SectorProductionSettings.updateCheck()) return
-        if(checking) return
+        if(checking){
+            if(manual) toast(Core.bundle.get("sectorprod.update.checking", "Checking for updates..."))
+            return
+        }
         checking = true
+
+        if(manual) toast(Core.bundle.get("sectorprod.update.checking", "Checking for updates..."))
 
         val mirror = SectorProductionSettings.updateMirror()
         val primary = if(mirror) mirrorPrefix + remoteVersionUrl else remoteVersionUrl
@@ -74,11 +79,15 @@ object SectorProductionUpdateChecker{
         }
 
         if(isNewer(latest, current)){
-            if(manual || latest != skipped){
+            //always report the result of a manual check, even for a version the player skipped before
+            if(manual){
+                toast(Core.bundle.format("sectorprod.update.found", latest, current))
+                Core.app.post { showDialog(current, latest) }
+            }else if(latest != skipped){
                 Core.app.post { showDialog(current, latest) }
             }
         }else if(manual){
-            toast(Core.bundle.get("sectorprod.update.upToDate", "You are already using the latest version."))
+            toast(Core.bundle.format("sectorprod.update.upToDate", current))
         }
     }
 

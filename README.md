@@ -18,7 +18,8 @@
 - 切换产量单位：默认按**每分钟**显示，也可改为按**每秒**显示；
 - 开关资源列对齐：默认关闭；开启时每个资源数值占更宽的固定列，各区块对应列竖向对齐；关闭时按内容自然排列、更紧凑；
 - **自定义资源顺序**：打开后可**按住把手拖动**排序的列表，调整各资源在总览窗口中的显示顺序；即使以后新增了资源，也会自动追加到列表末尾，可随时「恢复默认顺序」；
-- **更新检查**：启动约 3 秒后自动检查发布仓库的新版本，发现更新会弹窗，可直接下载 jar 或跳过该版本；默认通过 GitHub 镜像（gh-proxy）访问，也可在设置中关闭镜像、直连 GitHub，或点「立即检查更新」手动检查。
+- **自定义显示选项**：可逐项开关星球标题、排序栏、星球总计、产量/发射/接收行、目的地与来源、遭到攻击提示、底部说明，并可隐藏没有产量记录的区块；支持「全部显示」与「恢复默认」；
+- **更新检查**：启动约 3 秒后自动检查发布仓库的新版本，发现更新会弹窗，可直接下载 jar 或跳过该版本；默认通过 GitHub 镜像（gh-proxy）访问，也可在设置中关闭镜像、直连 GitHub，或点「立即检查更新」手动检查（会提示正在检查、发现新版本、已是最新或检查失败）。
 
 数据与游戏自带的区块统计面板同口径（每秒刷新一次的平均值，默认显示为每分钟），因此闲置基地会显示「暂无产量记录」。
 界面已做中英文本地化（`assets/bundles/bundle.properties`、`bundle_zh_CN.properties`）。
@@ -29,7 +30,7 @@
 
 ## 项目结构
 
-- `src/main/` — Kotlin 源码：`SectorProductionMod`（Mod 入口）、`SectorProductionOverview`（总览窗口与排序）、`SectorProductionUi`（星球地图上的入口按钮）、`SectorProductionSettings`（设置页与偏好读写）、`SectorProductionResourceOrder`（自定义资源顺序的保存与排序窗口）、`SectorProductionUpdateChecker`（更新检查与更新弹窗）
+- `src/main/` — Kotlin 源码：`SectorProductionMod`（Mod 入口）、`SectorProductionOverview`（总览窗口与排序）、`SectorProductionUi`（星球地图上的入口按钮）、`SectorProductionSettings`（设置页与偏好读写）、`SectorProductionResourceOrder`（自定义资源顺序的保存与排序窗口）、`SectorProductionDisplay`（自定义显示选项）、`SectorProductionUpdateChecker`（更新检查与更新弹窗）
 - `assets/bundles/` — 中英文案
 - `mod.hjson` — Mod 清单（最小游戏版本 160）
 
