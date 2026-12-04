@@ -52,8 +52,6 @@ object SectorProductionSettings{
             //custom camera zoom range
             SectorProductionZoom.install(table)
 
-            SectorProductionZoom.install(table)
-
             //plain button rows, implemented as custom settings so they survive settings rebuilds
             table.pref(object : SettingsTable.Setting("sectorprod-display-options"){
                 override fun add(table: SettingsTable){

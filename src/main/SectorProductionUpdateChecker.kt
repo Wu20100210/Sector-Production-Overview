@@ -38,6 +38,8 @@ object SectorProductionUpdateChecker{
     private var checking = false
     @Volatile
     private var downloading = false
+    /** Incremented for every check so stale replies from an older request can be ignored. */
+    private var checkGeneration = 0
 
     /** Queues an automatic check a few seconds after startup so the menu can finish loading. */
     fun autoCheck(){
@@ -47,12 +49,21 @@ object SectorProductionUpdateChecker{
     fun check(manual: Boolean){
         if(!manual && !SectorProductionSettings.updateCheck()) return
         if(checking){
-            if(manual) toast(Core.bundle.get("sectorprod.update.checking", "Checking for updates..."))
+            if(manual) showInfoDialog(
+                Core.bundle.get("sectorprod.update.checkingTitle", "Checking for updates"),
+                Core.bundle.get("sectorprod.update.checking", "Checking for updates...")
+            )
             return
         }
         checking = true
+        val generation = ++checkGeneration
 
-        if(manual) toast(Core.bundle.get("sectorprod.update.checking", "Checking for updates..."))
+        if(manual){
+            //on mobile the settings page is opened over the menu, where the game's own toast is
+            //removed instantly, so a dialog is used to make the check visibly start
+            showCheckingDialog()
+            startTimeout(generation)
+        }
 
         val mirror = SectorProductionSettings.updateMirror()
         val primary = if(mirror) mirrorPrefix + remoteVersionUrl else remoteVersionUrl
@@ -61,9 +72,26 @@ object SectorProductionUpdateChecker{
         val skipped = SectorProductionSettings.skippedUpdate()
 
         fetch(primary, fallback) { text ->
+            //ignore a late reply that belongs to a check which already timed out
+            if(generation != checkGeneration) return@fetch
+
             checking = false
             handleResponse(text, current, skipped, manual)
         }
+    }
+
+    /** Reports a failure when a manual check never completes (slow or blocked network). */
+    private fun startTimeout(generation: Int){
+        Timer.schedule(Runnable {
+            if(checking && generation == checkGeneration){
+                checking = false
+                hideCheckingDialog()
+                showInfoDialog(
+                    Core.bundle.get("sectorprod.update.resultTitle", "Update check"),
+                    Core.bundle.get("sectorprod.update.failed", "Update check failed. Please try again later.")
+                )
+            }
+        }, 25f)
     }
 
     /** Requests text from [url]; if that fails or returns a bad status, tries [fallback] once. */
@@ -84,23 +112,71 @@ object SectorProductionUpdateChecker{
     private fun handleResponse(text: String?, current: String, skipped: String, manual: Boolean){
         val latest = text?.let { parseVersion(it) }
 
+        hideCheckingDialog()
+
         if(latest == null){
-            if(manual) toast(Core.bundle.get("sectorprod.update.failed", "Update check failed. Please try again later."))
+            if(manual) showInfoDialog(
+                Core.bundle.get("sectorprod.update.resultTitle", "Update check"),
+                Core.bundle.get("sectorprod.update.failed", "Update check failed. Please try again later.")
+            )
             return
         }
 
         if(isNewer(latest, current)){
             //always report the result of a manual check, even for a version the player skipped before
-            if(manual){
-                toast(Core.bundle.format("sectorprod.update.found", latest, current))
-                Core.app.post { showDialog(current, latest) }
-            }else if(latest != skipped){
+            if(manual || latest != skipped){
                 Core.app.post { showDialog(current, latest) }
             }
         }else if(manual){
-            toast(Core.bundle.format("sectorprod.update.upToDate", current))
+            showInfoDialog(
+                Core.bundle.get("sectorprod.update.resultTitle", "Update check"),
+                Core.bundle.format("sectorprod.update.upToDate", current)
+            )
         }
     }
+
+    //region checking dialog
+
+    private var checkingDialog: BaseDialog? = null
+
+    /** Shows a small "checking" dialog; it is replaced by the result when the request finishes. */
+    private fun showCheckingDialog(){
+        Core.app.post {
+            dismissCheckingDialog()
+
+            val dialog = BaseDialog(Core.bundle.get("sectorprod.update.checkingTitle", "Checking for updates"))
+            dialog.cont.add("[lightgray]" + Core.bundle.get("sectorprod.update.checking", "Checking for updates..."))
+                .pad(18f)
+            dialog.addCloseButton()
+
+            checkingDialog = dialog
+            dialog.show()
+        }
+    }
+
+    private fun hideCheckingDialog(){
+        Core.app.post { dismissCheckingDialog() }
+    }
+
+    /** Hides the checking dialog; must run on the render thread. */
+    private fun dismissCheckingDialog(){
+        checkingDialog?.let { if(it.isShown) it.hide() }
+        checkingDialog = null
+    }
+
+    /** A simple result dialog, used where the game's toast would be removed immediately. */
+    private fun showInfoDialog(title: String, message: String){
+        Core.app.post {
+            val dialog = BaseDialog(title)
+            val width = ((Core.graphics.getWidth() / Scl.scl(1f)) - 80f).coerceIn(280f, 520f)
+
+            dialog.cont.add(message).width(width).wrap().left().pad(18f)
+            dialog.addCloseButton()
+            dialog.show()
+        }
+    }
+
+    //endregion
 
     private fun currentVersion(): String{
         val loaded = Vars.mods.getMod(SectorProductionMod::class.java)
@@ -168,7 +244,10 @@ object SectorProductionUpdateChecker{
     /** Downloads the latest jar into the game's temp folder, then installs it. */
     private fun download(latest: String){
         if(downloading){
-            toast(Core.bundle.get("sectorprod.update.downloading", "Downloading update..."))
+            showInfoDialog(
+                Core.bundle.get("sectorprod.update.noticeTitle", "Update"),
+                Core.bundle.get("sectorprod.update.downloading", "Downloading update...")
+            )
             return
         }
         downloading = true
@@ -197,14 +276,20 @@ object SectorProductionUpdateChecker{
 
                 if(!ok || cancelled){
                     target.delete()
-                    if(!cancelled) toast(Core.bundle.get("sectorprod.update.downloadFailed", "Download failed. Please try again later."))
+                    if(!cancelled) showInfoDialog(
+                        Core.bundle.get("sectorprod.update.noticeTitle", "Update"),
+                        Core.bundle.get("sectorprod.update.downloadFailed", "Download failed. Please try again later.")
+                    )
                     return@post
                 }
 
                 val meta = readModMeta(target)
                 if(meta == null){
                     target.delete()
-                    toast(Core.bundle.get("sectorprod.update.invalid", "The downloaded file is not a valid mod jar."))
+                    showInfoDialog(
+                        Core.bundle.get("sectorprod.update.noticeTitle", "Update"),
+                        Core.bundle.get("sectorprod.update.invalid", "The downloaded file is not a valid mod jar.")
+                    )
                     return@post
                 }
 
@@ -275,7 +360,10 @@ object SectorProductionUpdateChecker{
         downloaded.delete()
 
         if(!installed){
-            toast(Core.bundle.get("sectorprod.update.installFailed", "Could not install the update. Please download it manually."))
+            showInfoDialog(
+                Core.bundle.get("sectorprod.update.noticeTitle", "Update"),
+                Core.bundle.get("sectorprod.update.installFailed", "Could not install the update. Please download it manually.")
+            )
             return
         }
 
@@ -319,8 +407,4 @@ object SectorProductionUpdateChecker{
     }
 
     //endregion
-
-    private fun toast(message: String){
-        Core.app.post { Vars.ui.showInfoToast(message, 2f) }
-    }
 }
