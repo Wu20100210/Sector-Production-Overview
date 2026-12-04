@@ -32,17 +32,19 @@ object SectorProductionMusic{
     /**
      * Containers the engine has no decoder for.
      *
-     * Mindustry's native audio library is built with dr_wav, dr_mp3 and stb_vorbis only, so
-     * FLAC, M4A/AAC, WMA and Opus cannot be decoded. Keeping them in the list means the player can
-     * show a clear explanation instead of silently ignoring the file.
+     * Mindustry's native audio library only ships dr_wav, dr_mp3 and stb_vorbis, so M4A/AAC, WMA
+     * and Opus cannot be decoded. FLAC is handled by the bundled [FlacDecoder] instead.
      */
-    val unsupportedFormats = setOf("flac", "m4a", "aac", "wma", "opus", "aiff")
+    val unsupportedFormats = setOf("m4a", "aac", "wma", "opus", "aiff")
 
     /** Files larger than this are not decoded through the memory fallback. */
     private const val maxMemoryDecode = 96L * 1024 * 1024
 
     /** Absolute paths of tracks the player added by hand, newline separated. */
     private const val addedKey = "sectorprod-music-added"
+
+    /** Display names of cache copies, `path\u0001name` per line. */
+    private const val titlesKey = "sectorprod-music-titles"
 
     /** How much of a file is scanned for Vorbis comments. */
     private const val vorbisScanBytes = 1024 * 1024
@@ -74,7 +76,7 @@ object SectorProductionMusic{
     fun isPlaying(): Boolean = current?.isPlaying() == true
     fun hasTrack(): Boolean = currentFile != null
 
-    fun currentName(): String? = currentFile?.nameWithoutExtension()
+    fun currentName(): String? = currentFile?.let { displayName(it) }
 
     fun currentPosition(): Float = current?.position ?: 0f
 
@@ -214,18 +216,92 @@ object SectorProductionMusic{
 
     //region playback
 
+    /** Titles of tracks that had to be copied into the cache (Android content files). */
+    private val titles = HashMap<String, String>()
+    private var titlesLoaded = false
+    /** Guards against starting two FLAC decodes at once. */
+    private var decodingFlac = false
+
+    /** @return the name to show for [file]; cache copies keep their original name. */
+    fun displayName(file: Fi): String{
+        if(!titlesLoaded){
+            titlesLoaded = true
+            val raw = Core.settings.getString(titlesKey, "")
+            if(raw.isNotBlank()){
+                for(line in raw.split('\n')){
+                    val separator = line.indexOf('\u0001')
+                    if(separator <= 0) continue
+                    titles[line.substring(0, separator)] = line.substring(separator + 1)
+                }
+            }
+        }
+
+        return titles[file.absolutePath()] ?: file.nameWithoutExtension()
+    }
+
+    private fun saveTitles(){
+        Core.settings.put(titlesKey, titles.entries.joinToString("\n"){ it.key + "\u0001" + it.value })
+    }
+
     /**
-     * Opens [file] and starts playing it; the file is read from its own location.
+     * Makes sure [file] is a real file the audio engine can stream.
      *
-     * Two loading paths are tried: the engine's normal file loader, and a memory loader. The
-     * memory fallback matters because the engine copies the file into a temporary path derived
-     * from its own name before opening it natively, which fails for paths that are not
-     * representable in the native file API (for example names with spaces plus CJK characters on
-     * Windows). Decoding the bytes directly avoids that temporary path entirely.
+     * On Android the file picker hands back a content-resolver entry that has no usable path
+     * (`exists()` is false even though the data is readable). Such files are streamed into an
+     * ASCII-named cache file, which is what the rest of the player uses.
+     *
+     * @return the real file to play, or null when it cannot be read.
+     */
+    fun materialize(file: Fi): Fi?{
+        val exists = try{ file.exists() && !file.isDirectory && file.length() > 0 }catch(e: Throwable){ false }
+        if(exists) return file
+
+        return try{
+            val target = cacheCopy(file, "sectorprod-music-", file.extension().lowercase().ifEmpty { "audio" })
+
+            //stream instead of readBytes: picked files can be tens of megabytes
+            file.read().use { input ->
+                target.write(input, false)
+            }
+
+            if(target.length() <= 0){
+                target.delete()
+                return null
+            }
+
+            titles[target.absolutePath()] = file.nameWithoutExtension()
+            saveTitles()
+
+            target
+        }catch(e: Throwable){
+            Log.err("Failed to read picked audio file $file", e)
+            null
+        }
+    }
+
+    /** An ASCII-named cache file derived from [file]. */
+    private fun cacheCopy(file: Fi, prefix: String, extension: String): Fi{
+        val suffix = Integer.toHexString(file.absolutePath().hashCode())
+        return Core.files.cache("$prefix$suffix.$extension")
+    }
+
+    /**
+     * Opens [file] and starts playing it.
+     *
+     * FLAC files are converted to a temporary WAV first, because the game's audio engine only
+     * ships WAV, MP3 and OGG decoders.
      */
     fun playFile(file: Fi): Boolean{
         stop()
 
+        val real = materialize(file) ?: return false
+        if(isFlacFile(real)) return playFlac(real)
+
+        return startMusic(real)
+    }
+
+    /** Starts the engine music for an already playable file. */
+    private fun startMusic(file: Fi): Boolean{
         val music = openMusic(file) ?: return false
 
         music.setVolume(volume)
@@ -241,6 +317,72 @@ object SectorProductionMusic{
         lyricsMissing = lyrics.isEmpty()
 
         startTicker()
+        return true
+    }
+
+    /** @return true when [file] is a FLAC stream. */
+    private fun isFlacFile(file: Fi): Boolean{
+        if(file.extension().equals("flac", ignoreCase = true)) return true
+
+        return try{
+            file.read().use { input ->
+                val head = ByteArray(4)
+                var read = 0
+                while(read < 4){
+                    val n = input.read(head, read, 4 - read)
+                    if(n <= 0) break
+                    read += n
+                }
+                FlacDecoder.isFlac(head)
+            }
+        }catch(e: Throwable){
+            false
+        }
+    }
+
+    /** Decodes a FLAC file into a temporary WAV on a background thread, then plays it. */
+    private fun playFlac(file: Fi): Boolean{
+        if(decodingFlac) return false
+        decodingFlac = true
+
+        Core.app.post {
+            Vars.ui.loadfrag.show(Core.bundle.get("sectorprod.music.decoding", "Decoding FLAC..."))
+        }
+
+        Thread(Runnable {
+            var wav: Fi? = null
+
+            try{
+                val bytes = file.readBytes()
+                val target = cacheCopy(file, "sectorprod-flac-", "wav")
+                FlacDecoder.decodeTo(bytes, target.file())
+                wav = target
+            }catch(e: Throwable){
+                Log.err("Failed to decode FLAC $file", e)
+            }
+
+            val result = wav
+            Core.app.post {
+                Vars.ui.loadfrag.hide()
+                decodingFlac = false
+
+                if(result == null){
+                    Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.flacFailed",
+                        "Could not decode this FLAC file."))
+                    return@post
+                }
+
+                val started = startMusic(result)
+                //the engine copies the WAV into its own cache while loading, so the temp can go
+                result.delete()
+
+                if(!started){
+                    Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.flacFailed",
+                        "Could not decode this FLAC file."))
+                }
+            }
+        }, "sectorprod-flac-decode").start()
+
         return true
     }
 

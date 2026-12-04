@@ -47,21 +47,25 @@ object SectorProductionMusicUi{
      */
     private fun addPickedFile(file: Fi){
         try{
-            if(!file.exists() || file.isDirectory){
+            //read the picked file through its stream; on Android this also turns a content URI
+            //into a real cache file, which is what both the engine and the lyric reader need
+            val real = SectorProductionMusic.materialize(file)
+
+            if(real == null){
                 Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.missing",
                     "This file is no longer available."))
                 return
             }
 
-            if(SectorProductionMusic.isUnsupportedFormat(file)){
+            if(SectorProductionMusic.isUnsupportedFormat(real)){
                 Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.unsupported",
                     "This audio format cannot be played by the game's audio engine. Convert it to MP3, OGG or WAV first."))
                 return
             }
 
-            SectorProductionMusic.addTrack(file)
+            SectorProductionMusic.addTrack(real)
 
-            if(!SectorProductionMusic.playFile(file)){
+            if(!SectorProductionMusic.playFile(real)){
                 Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.addFailed",
                     "Could not open this file as audio."))
             }
@@ -197,9 +201,10 @@ object SectorProductionMusicUi{
             val folder = SectorProductionMusic.musicFolder().absolutePath()
 
             for(file in files){
-                val playing = file.nameWithoutExtension() == currentName
+                val title = SectorProductionMusic.displayName(file)
+                val playing = title == currentName
                 val supported = !SectorProductionMusic.isUnsupportedFormat(file)
-                val label = (if(playing) "[accent]" else "[lightgray]") + file.nameWithoutExtension()
+                val label = (if(playing) "[accent]" else "[lightgray]") + title
 
                 val row = Table()
                 row.left()
