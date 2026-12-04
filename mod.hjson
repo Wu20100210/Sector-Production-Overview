@@ -14,7 +14,7 @@ main: "main.SectorProductionMod"
 description: "在战役星球地图上添加「产量总览」按钮，在一个窗口内查看当前星球所有已占领区块的资源产量、发射与接收速率，可按资源排序、点击区块跳转，并支持名称/全拼/拼音首字母搜索区块；设置中可切换每秒/每分钟单位、资源列对齐方式、自定义资源顺序、显示内容、视野缩放范围与镜头缩放速度，并可自定义更新使用的镜像站；模组默认检查更新并可在游戏内直接下载安装。Adds a Production Overview button to the campaign planet map: see every captured sector's resource production, launches and receives in one window, sort by resource, click a sector to jump to it, and search sectors by name, full pinyin or pinyin initials. The mod settings offer per-second/per-minute units, resource column alignment, a custom resource order, displayed sections, the camera zoom range and zoom speed, plus a configurable update mirror. Updates are checked by default and can be downloaded and installed from inside the game."
 
 #the mod version
-version: 1.71
+version: 1.6
 
 #the minimum game build required to run this mod
 minGameVersion: 160
