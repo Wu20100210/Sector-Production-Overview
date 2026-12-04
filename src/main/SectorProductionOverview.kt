@@ -2,6 +2,7 @@ package main
 
 import arc.Core
 import arc.graphics.Color
+import arc.scene.event.ChangeListener
 import arc.scene.event.ClickListener
 import arc.scene.event.InputEvent
 import arc.scene.event.Touchable
@@ -9,6 +10,7 @@ import arc.scene.style.TextureRegionDrawable
 import arc.scene.ui.ImageButton
 import arc.scene.ui.ScrollPane
 import arc.scene.ui.TextButton
+import arc.scene.ui.TextField
 import arc.scene.ui.layout.Cell
 import arc.scene.ui.layout.Scl
 import arc.scene.ui.layout.Table
@@ -51,6 +53,12 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
     /** Fixed row above the list that holds the sort bar while it is enabled. */
     private val sortHost = Table()
     private val sortCell: Cell<Table>
+    /** Fixed search row above the sort bar. */
+    private val searchBar = Table()
+    private val searchCell: Cell<Table>
+    private var searchField: TextField? = null
+    /** Current search text; sector names are matched against it, pinyin included. */
+    private var searchQuery = ""
     private val pane: ScrollPane
 
     /** Rates below this value (items per second) are treated as zero. */
@@ -70,13 +78,80 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
 
     init{
         cont.top()
+        searchCell = cont.add(searchBar).left().growX()
+        cont.row()
         sortCell = cont.add(sortHost).left().growX()
         cont.row()
         pane = cont.pane(body).grow().top().get()
         pane.setScrollingDisabled(true, false)
         addCloseButton()
-        shown { rebuild() }
+
+        //the search row is created lazily by syncSearchBar, so a hidden row leaves no gap
+        shown {
+            syncSearchBar()
+            rebuild()
+        }
     }
+
+    //region search
+
+    /** Builds the search row; the field survives rebuilds so typing is not interrupted. */
+    private fun buildSearchBar(){
+        searchBar.clear()
+        searchBar.left()
+        searchBar.margin(4f)
+
+        val screenWidth = Core.graphics.getWidth() / Scl.scl(1f)
+        val fieldWidth = (screenWidth - 100f).coerceIn(120f, 360f)
+
+        val field = TextField(searchQuery)
+        field.setMessageText(Core.bundle.get("sectorprod.search", "Search sectors..."))
+        field.setMaxLength(40)
+        field.addListener(object : ChangeListener(){
+            override fun changed(event: ChangeListener.ChangeEvent?, actor: arc.scene.Element?){
+                val text = field.text
+                if(searchQuery == text) return
+                searchQuery = text
+                Core.app.post { rebuild() }
+            }
+        })
+        searchField = field
+
+        searchBar.image(Icon.zoomSmall).size(24f).padRight(6f)
+        searchBar.add(field).width(fieldWidth).height(42f).padRight(4f)
+
+        searchBar.button(Icon.cancelSmall, Styles.squarei, Runnable {
+            //the text field's change listener refreshes the list
+            field.setText("")
+        }).size(42f).pad(2f).tooltip("@sectorprod.searchClear")
+    }
+
+    /** Applies the display option for the search row; a hidden row leaves no empty gap. */
+    private fun syncSearchBar(){
+        val visible = SectorProductionDisplay.show(SectorProductionDisplay.Option.searchBar)
+        searchCell.pad(if(visible) 3f else 0f)
+
+        if(visible){
+            if(searchBar.children.isEmpty) buildSearchBar()
+            searchBar.visible = true
+            return
+        }
+
+        //clear the children as well, since an invisible table still occupies its cell
+        searchBar.visible = false
+        searchBar.clear()
+
+        if(searchQuery.isNotEmpty()){
+            searchQuery = ""
+            searchField?.setText("")
+        }
+        searchField = null
+    }
+
+    /** @return true when a search text is active. */
+    private fun searching(): Boolean = searchQuery.isNotBlank()
+
+    //endregion
 
     //region sorting
 
@@ -246,6 +321,7 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
 
         for(sector in planet.sectors){
             if(!sector.hasBase()) continue
+            if(searching() && !SectorSearch.matches(sector.name(), searchQuery)) continue
 
             val production = FloatArray(items.size)
             val launch = FloatArray(items.size)
@@ -276,7 +352,11 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         buildSortBar()
 
         if(rows.isEmpty()){
-            body.add("[lightgray]" + Core.bundle.get("sectorprod.none", "No captured sectors on this planet.")).pad(18f)
+            val message = if(searching())
+                Core.bundle.get("sectorprod.searchEmpty", "No sector matches the search.")
+            else
+                Core.bundle.get("sectorprod.none", "No captured sectors on this planet.")
+            body.add("[lightgray]" + message).pad(18f)
             return
         }
 
@@ -286,7 +366,13 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
             head.left()
             head.image(planetIcon(planet)).size(28f).padRight(8f)
             head.add("[accent]" + planet.localizedName).padRight(8f)
-            head.add("[lightgray]" + Core.bundle.get("sectorprod.count", "{0} captured sectors").replace("{0}", rows.size.toString()))
+            val count = if(searching())
+                Core.bundle.get("sectorprod.countFiltered", "{0} matching sectors")
+                    .replace("{0}", rows.size.toString())
+            else
+                Core.bundle.get("sectorprod.count", "{0} captured sectors")
+                    .replace("{0}", rows.size.toString())
+            head.add("[lightgray]" + count)
             body.add(head).padTop(2f).row()
         }
 

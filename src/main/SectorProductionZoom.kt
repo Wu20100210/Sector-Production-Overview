@@ -47,13 +47,13 @@ object SectorProductionZoom{
     /** Pushes the configured range into the settings the renderer reads every frame. */
     fun apply(){
         if(Core.settings.has(minKey)){
-            Core.settings.put(vanillaMinKey, (zoomOutPercent() / 100f).coerceIn(1f, 6f))
+            Core.settings.put(vanillaMinKey, (zoomOutPercent() / 100f).coerceIn(1f, 24f))
         }else if(Core.settings.has(originalMinKey)){
             Core.settings.put(vanillaMinKey, Core.settings.getFloat(originalMinKey, 1f))
         }
 
         if(Core.settings.has(maxKey)){
-            Core.settings.put(vanillaMaxKey, (zoomInPercent() / 100f).coerceIn(1f, 4f))
+            Core.settings.put(vanillaMaxKey, (zoomInPercent() / 100f).coerceIn(1f, 12f))
         }else if(Core.settings.has(originalMaxKey)){
             Core.settings.put(vanillaMaxKey, Core.settings.getFloat(originalMaxKey, 1f))
         }
@@ -79,11 +79,11 @@ object SectorProductionZoom{
     fun install(table: SettingsTable){
         rememberOriginals()
 
-        table.sliderPref(minKey, defaultPercent, 100, 600, 25, { percent -> label(percent) }, { percent ->
+        table.sliderPref(minKey, defaultPercent, 100, 2400, 25, { percent -> label(percent) }, { percent ->
             setZoomOut(percent)
         })
 
-        table.sliderPref(maxKey, defaultPercent, 100, 400, 25, { percent -> label(percent) }, { percent ->
+        table.sliderPref(maxKey, defaultPercent, 100, 1200, 25, { percent -> label(percent) }, { percent ->
             setZoomIn(percent)
         })
 

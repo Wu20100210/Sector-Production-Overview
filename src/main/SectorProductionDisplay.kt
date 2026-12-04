@@ -18,6 +18,7 @@ object SectorProductionDisplay{
 
     /** A part of the overview that can be turned on or off. */
     enum class Option(val key: String, val labelKey: String, val fallback: String, val def: Boolean){
+        searchBar("search-bar", "sectorprod.display.searchBar", "Search bar", true),
         header("header", "sectorprod.display.header", "Planet title and sector count", true),
         sortBar("sort-bar", "sectorprod.display.sortBar", "Sort bar", true),
         totals("totals", "sectorprod.display.totals", "Planet totals", true),

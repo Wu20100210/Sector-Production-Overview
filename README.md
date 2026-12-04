@@ -11,6 +11,7 @@
 - 区块发射到哪个目的地（`→ 目的地`），以及有哪些区块向它发射资源（`← 来源`）；
 - 遭到攻击的区块带红色警告图标；
 - 排序栏：**名称 / 产量 / 发射 / 接收**，其中「名称」后面的资源按钮用于选择按**哪一种资源**排序。再次点击当前排序项、或点击箭头按钮，可切换升序/降序。默认自动选择该星球产量最高的资源，资源列表只列出该星球实际出现的资源；
+- **区块搜索**：窗口顶部的搜索框可按区块名称过滤，**支持中文、全拼和拼音首字母**——例如「沙丘」可以用 `沙丘`、`shaqiu` 或 `sq` 搜到；英文名称同样支持（如 `frozen`、`ff`）。搜索不区分大小写，右侧 × 可一键清空；
 - 点击区块名称（或图标）即可关闭窗口，并跳转到星球地图上对应的区块。
 
 在游戏「设置」中新增了本模组的设置页，可以：
@@ -31,7 +32,7 @@
 
 ## 项目结构
 
-- `src/main/` — Kotlin 源码：`SectorProductionMod`（Mod 入口）、`SectorProductionOverview`（总览窗口与排序）、`SectorProductionUi`（星球地图上的入口按钮）、`SectorProductionSettings`（设置页与偏好读写）、`SectorProductionResourceOrder`（自定义资源顺序的保存与排序窗口）、`SectorProductionDisplay`（自定义显示选项）、`SectorProductionZoom`（视野缩放范围）、`SectorProductionUpdateChecker`（更新检查、游戏内下载与安装）
+- `src/main/` — Kotlin 源码：`SectorProductionMod`（Mod 入口）、`SectorProductionOverview`（总览窗口、搜索与排序）、`SectorProductionUi`（星球地图上的入口按钮）、`SectorProductionSettings`（设置页与偏好读写）、`SectorProductionResourceOrder`（自定义资源顺序的保存与排序窗口）、`SectorProductionDisplay`（自定义显示选项）、`SectorProductionZoom`（视野缩放范围）、`SectorProductionUpdateChecker`（更新检查、游戏内下载与安装）、`SectorSearch`（名称/拼音匹配）、`SectorPinyinTable`（GB2312 拼音对照表，自动生成）
 - `assets/bundles/` — 中英文案
 - `mod.hjson` — Mod 清单（最小游戏版本 160）
 
