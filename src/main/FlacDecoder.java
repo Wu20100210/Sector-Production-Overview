@@ -12,6 +12,7 @@ import java.io.*;
  */
 public final class FlacDecoder{
 
+
     private FlacDecoder(){}
 
     /** Enables per-frame tracing on stderr; used for diagnosing unusual files. */
