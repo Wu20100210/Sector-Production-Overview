@@ -41,12 +41,66 @@ public final class FlacDecoder{
     public static byte[] decode(byte[] flac) throws IOException{
         ByteArrayOutputStream pcm = new ByteArrayOutputStream();
         Info info = readInfo(flac);
-        long samples = decodePcm(flac, info, pcm);
+        decodePcm(flac, info, pcm);
 
         ByteArrayOutputStream out = new ByteArrayOutputStream(pcm.size() + 44);
         WaveHeader.writeHeaderBytes(out, info.rate, info.channels, pcm.size());
         pcm.writeTo(out);
         return out.toByteArray();
+    }
+
+    /**
+     * Decodes [flac] into a ready-to-play WAV byte array.
+     *
+     * The exact output size is known from the stream info, so the PCM is written straight into
+     * the final array: one allocation, no temporary file and no second copy.
+     */
+    public static byte[] decodeToArray(byte[] flac) throws IOException{
+        Info info = readInfo(flac);
+        long dataLength = info.totalSamples * info.channels * 2L;
+
+        if(info.totalSamples <= 0 || dataLength >= Integer.MAX_VALUE - 44 || info.rate <= 0 || info.channels <= 0){
+            return decode(flac);
+        }
+
+        byte[] wav = new byte[(int)(44 + dataLength)];
+        ArrayWindow window = new ArrayWindow(wav, 44);
+
+        decodePcm(flac, info, window);
+
+        ByteArrayOutputStream header = new ByteArrayOutputStream(44);
+        WaveHeader.writeHeaderBytes(header, info.rate, info.channels, window.count());
+
+        byte[] headerBytes = header.toByteArray();
+        System.arraycopy(headerBytes, 0, wav, 0, 44);
+
+        return wav;
+    }
+
+    /** Writes bytes into a slice of an existing array. */
+    private static final class ArrayWindow extends OutputStream{
+        final byte[] target;
+        int pos;
+        final int start;
+
+        ArrayWindow(byte[] target, int start){
+            this.target = target;
+            this.start = start;
+            this.pos = start;
+        }
+
+        int count(){
+            return pos - start;
+        }
+
+        public void write(int b){
+            target[pos++] = (byte)b;
+        }
+
+        public void write(byte[] b, int off, int len){
+            System.arraycopy(b, off, target, pos, len);
+            pos += len;
+        }
     }
 
     /**

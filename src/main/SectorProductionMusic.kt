@@ -340,7 +340,13 @@ object SectorProductionMusic{
         }
     }
 
-    /** Decodes a FLAC file into a temporary WAV on a background thread, then plays it. */
+    /**
+     * Plays a FLAC file directly: the decoder turns it into PCM in memory, which is handed to the
+     * audio engine as a WAV byte stream. No temporary file is written and nothing is converted on
+     * disk.
+     *
+     * The decode runs on a background thread; a loading indicator covers the short wait.
+     */
     private fun playFlac(file: Fi): Boolean{
         if(decodingFlac) return false
         decodingFlac = true
@@ -350,13 +356,11 @@ object SectorProductionMusic{
         }
 
         Thread(Runnable {
-            var wav: Fi? = null
+            var wav: ByteArray? = null
 
             try{
                 val bytes = file.readBytes()
-                val target = cacheCopy(file, "sectorprod-flac-", "wav")
-                FlacDecoder.decodeTo(bytes, target.file())
-                wav = target
+                wav = FlacDecoder.decodeToArray(bytes)
             }catch(e: Throwable){
                 Log.err("Failed to decode FLAC $file", e)
             }
@@ -366,23 +370,45 @@ object SectorProductionMusic{
                 Vars.ui.loadfrag.hide()
                 decodingFlac = false
 
-                if(result == null){
-                    Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.flacFailed",
-                        "Could not decode this FLAC file."))
-                    return@post
-                }
-
-                val started = startMusic(result)
-                //the engine copies the WAV into its own cache while loading, so the temp can go
-                result.delete()
-
-                if(!started){
+                if(result == null || !startMusicFromBytes(file, result)){
                     Vars.ui.showErrorMessage(Core.bundle.get("sectorprod.music.flacFailed",
                         "Could not decode this FLAC file."))
                 }
             }
         }, "sectorprod-flac-decode").start()
 
+        return true
+    }
+
+    /** Starts playback from an in-memory WAV stream, keeping [file] as the track identity. */
+    private fun startMusicFromBytes(file: Fi, wav: ByteArray): Boolean{
+        val music = Music()
+
+        try{
+            music.load(wav)
+        }catch(e: Throwable){
+            Log.err("Failed to load decoded FLAC $file", e)
+            music.dispose()
+            return false
+        }
+
+        if(!music.valid()){
+            music.dispose()
+            return false
+        }
+
+        music.setVolume(volume)
+        music.setLooping(false)
+        music.play()
+
+        current = music
+        currentFile = file
+        playlistIndex = playlist.indexOfFirst { it.absolutePath() == file.absolutePath() }
+
+        lyrics = Lyrics.read(file)
+        lyricsMissing = lyrics.isEmpty()
+
+        startTicker()
         return true
     }
 
