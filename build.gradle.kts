@@ -3,7 +3,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import java.util.Properties
 import java.util.concurrent.TimeUnit
 
-version = "1.7.4"
+version = "1.7.5"
 
 buildscript{
     repositories{

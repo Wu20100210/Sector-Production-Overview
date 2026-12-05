@@ -51,8 +51,6 @@ object SectorProductionUi{
         panel.margin(6f)
         panel.button("@sectorprod.open", Icon.production, Runnable { overview?.show() })
             .height(48f).minWidth(190f).pad(3f).tooltip("@sectorprod.tooltip")
-        panel.button(Icon.play, Styles.squarei, Runnable { SectorProductionMusicUi.showDialog() })
-            .size(48f).pad(3f).tooltip("@sectorprod.music.tooltip")
 
         overlay.add(panel).padTop(10f)
         return overlay
