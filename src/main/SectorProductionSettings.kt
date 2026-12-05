@@ -23,6 +23,10 @@ object SectorProductionSettings{
     private const val updateMirrorUrlKey = "sectorprod-update-mirror-url"
     /** Version that the player chose to skip in the update dialog. */
     private const val skippedUpdateKey = "sectorprod-skipped-update"
+    /** When true, the player is reminded when the current sector's production goes negative. */
+    private const val negativeAlertKey = "sectorprod-negative-alert"
+    /** How often the negative-production reminder appears, in minutes. */
+    private const val negativeAlertIntervalKey = "sectorprod-negative-alert-interval"
 
     private var installed = false
 
@@ -46,6 +50,10 @@ object SectorProductionSettings{
         Core.settings.put(skippedUpdateKey, version)
     }
 
+    fun negativeAlert(): Boolean = Core.settings.getBool(negativeAlertKey, true)
+
+    fun negativeAlertMinutes(): Int = Core.settings.getInt(negativeAlertIntervalKey, 1).coerceIn(1, 60)
+
     /** Adds the mod's settings page. The overview reads these values whenever it is rebuilt. */
     fun install(){
         if(installed) return
@@ -57,6 +65,13 @@ object SectorProductionSettings{
         ) { table: SettingsTable ->
             table.checkPref(perSecondKey, false)
             table.checkPref(alignColumnsKey, false)
+
+            //negative-production reminder
+            table.checkPref(negativeAlertKey, true)
+            table.sliderPref(negativeAlertIntervalKey, 1, 1, 10, 1) { minutes ->
+                Core.bundle.format("sectorprod.minutes", minutes)
+            }
+
             table.checkPref(updateCheckKey, true)
             table.checkPref(updateMirrorKey, true)
             table.textPref(updateMirrorUrlKey, defaultMirrorUrl)

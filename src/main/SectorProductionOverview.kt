@@ -1,7 +1,6 @@
 package main
 
 import arc.Core
-import arc.graphics.Color
 import arc.scene.event.ChangeListener
 import arc.scene.event.ClickListener
 import arc.scene.event.InputEvent
@@ -14,13 +13,8 @@ import arc.scene.ui.TextField
 import arc.scene.ui.layout.Cell
 import arc.scene.ui.layout.Scl
 import arc.scene.ui.layout.Table
-import arc.struct.ObjectMap
 import arc.struct.Seq
-import arc.util.Scaling
-import arc.util.Strings
 import mindustry.Vars
-import mindustry.game.SectorInfo
-import mindustry.gen.Iconc
 import mindustry.gen.Icon
 import mindustry.graphics.Pal
 import mindustry.type.Item
@@ -60,9 +54,6 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
     /** Current search text; sector names are matched against it, pinyin included. */
     private var searchQuery = ""
     private val pane: ScrollPane
-
-    /** Rates below this value (items per second) are treated as zero. */
-    private val showThreshold = 0.0017f
 
     private var sortMode = Sort.production
     private var descending = true
@@ -313,6 +304,7 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
             return
         }
 
+        val playedSector = currentSector(planet)
         val totalProduction = FloatArray(items.size)
         val totalLaunch = FloatArray(items.size)
         val totalReceive = FloatArray(items.size)
@@ -327,17 +319,19 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
             val launch = FloatArray(items.size)
             val receive = FloatArray(items.size)
 
-            val productionTotal = collect(sector.info.production, items, production, totalProduction)
-            val launchTotal = collect(sector.info.export, items, launch, totalLaunch)
-            val receiveTotal = collect(sector.info.imports, items, receive, totalReceive)
+            val productionTotal = SectorProductionStats.collect(sector.info.production, items, production, totalProduction)
+            val launchTotal = SectorProductionStats.collect(sector.info.export, items, launch, totalLaunch)
+            val receiveTotal = SectorProductionStats.collect(sector.info.imports, items, receive, totalReceive)
+            val isCurrent = sector == playedSector
 
-            if(hideIdle && production.all { it == 0f } && launch.all { it == 0f } && receive.all { it == 0f }) continue
+            if(hideIdle && !isCurrent && production.all { it == 0f } && launch.all { it == 0f } && receive.all { it == 0f }) continue
 
             rows.add(Row(
                 sector, production, launch, receive,
                 productionTotal, launchTotal, receiveTotal,
-                launch.any { abs(it) >= showThreshold },
-                receive.any { abs(it) >= showThreshold }
+                launch.any { abs(it) >= SectorProductionStats.showThreshold },
+                receive.any { abs(it) >= SectorProductionStats.showThreshold },
+                isCurrent
             ))
         }
 
@@ -377,32 +371,29 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         }
 
         //totals for the whole planet
-        val screenWidth = Core.graphics.getWidth() / Scl.scl(1f)
-        val perSecond = SectorProductionSettings.perSecond()
-        val aligned = SectorProductionSettings.alignColumns()
-        //aligned columns need room for an icon, a value and its unit, so fewer and wider columns are used
-        val compactColumns = (((screenWidth - 130f) / 120f).toInt()).coerceIn(2, 6)
-        val alignedColumns = (((screenWidth - 180f) / 150f).toInt()).coerceIn(2, 6)
-        val columns = if(aligned) alignedColumns else compactColumns
-        val cellWidth = if(aligned) ((screenWidth - 180f) / columns).coerceIn(150f, 220f) else 0f
-        val customOrder = SectorProductionResourceOrder.isCustom()
-        val options = DisplayOptions(
-            perSecond, aligned, columns, cellWidth, customOrder,
-            if(customOrder) SectorProductionResourceOrder.orderIds() else IntArray(0)
-        )
+        val options = SectorProductionStats.options()
 
         if(SectorProductionDisplay.show(SectorProductionDisplay.Option.totals)){
-            addTotalLine(Core.bundle.get("sectorprod.total", "Total production"), totalProduction, options)
-            if(totalLaunch.any { abs(it) >= showThreshold }) addTotalLine(Core.bundle.get("sectorprod.totalLaunch", "Total launches"), totalLaunch, options)
-            if(totalReceive.any { abs(it) >= showThreshold }) addTotalLine(Core.bundle.get("sectorprod.totalReceive", "Total receives"), totalReceive, options)
+            SectorProductionStats.addTotalLine(body, Core.bundle.get("sectorprod.total", "Total production"), totalProduction, options)
+            if(totalLaunch.any { abs(it) >= SectorProductionStats.showThreshold }) SectorProductionStats.addTotalLine(body, Core.bundle.get("sectorprod.totalLaunch", "Total launches"), totalLaunch, options)
+            if(totalReceive.any { abs(it) >= SectorProductionStats.showThreshold }) SectorProductionStats.addTotalLine(body, Core.bundle.get("sectorprod.totalReceive", "Total receives"), totalReceive, options)
         }
 
         if(SectorProductionDisplay.show(SectorProductionDisplay.Option.note)){
-            body.add("[lightgray]" + noteText(perSecond))
+            body.add("[lightgray]" + SectorProductionStats.noteText(options.perSecond))
                 .padLeft(6f).padTop(2f).fontScale(0.85f).row()
         }
 
         sortRows(rows)
+
+        //while the player is inside a sector, that sector stays at the top regardless of sorting
+        if(!searching()){
+            val currentRow = rows.firstOrNull { it.isCurrent }
+            if(currentRow != null && rows[0] !== currentRow){
+                rows.remove(currentRow)
+                rows.add(0, currentRow)
+            }
+        }
 
         val showProduction = SectorProductionDisplay.show(SectorProductionDisplay.Option.production)
         val showLaunch = SectorProductionDisplay.show(SectorProductionDisplay.Option.launch)
@@ -410,11 +401,11 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         val showLinks = SectorProductionDisplay.show(SectorProductionDisplay.Option.links)
 
         for(row in rows){
-            body.add(sectorHeader(row.sector)).padTop(10f).tooltip("@sectorprod.jump").row()
+            body.add(sectorHeader(row.sector, row.isCurrent)).padTop(10f).tooltip("@sectorprod.jump").row()
 
-            if(showProduction) addSectorLine(Core.bundle.get("sectorprod.production", "Output"), row.production, options, null)
-            if(showLaunch && row.hasLaunch) addSectorLine(Core.bundle.get("sectorprod.launch", "Launch"), row.launch, options, if(showLinks) destinationText(row.sector) else null)
-            if(showReceive && row.hasReceive) addSectorLine(Core.bundle.get("sectorprod.receive", "Receive"), row.receive, options, if(showLinks) sourcesText(row.sector, planet) else null)
+            if(showProduction) SectorProductionStats.addSectorLine(body, Core.bundle.get("sectorprod.production", "Output"), row.production, options, null)
+            if(showLaunch && row.hasLaunch) SectorProductionStats.addSectorLine(body, Core.bundle.get("sectorprod.launch", "Launch"), row.launch, options, if(showLinks) SectorProductionStats.destinationText(row.sector) else null)
+            if(showReceive && row.hasReceive) SectorProductionStats.addSectorLine(body, Core.bundle.get("sectorprod.receive", "Receive"), row.receive, options, if(showLinks) SectorProductionStats.sourcesText(row.sector, planet) else null)
         }
     }
 
@@ -436,7 +427,7 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         val indices = ArrayList<Int>()
 
         for(i in 0 until items.size){
-            if(scores[i] >= showThreshold) indices.add(i)
+            if(scores[i] >= SectorProductionStats.showThreshold) indices.add(i)
         }
 
         if(indices.isEmpty()){
@@ -449,114 +440,7 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         for(i in indices) pickerItems.add(items.get(i))
     }
 
-    /** Fills [out] with per-item means and adds them to [total]. Returns the sum of positive means. */
-    private fun collect(map: ObjectMap<Item, SectorInfo.ExportStat>, items: Seq<Item>, out: FloatArray, total: FloatArray): Float{
-        var sum = 0f
-
-        for(i in 0 until items.size){
-            val stat = map.get(items.get(i)) ?: continue
-            val mean = stat.mean
-            if(mean == 0f || mean.isNaN()) continue
-
-            out[i] = mean
-            total[i] += mean
-            if(mean > 0f) sum += mean
-        }
-
-        return sum
-    }
-
-    private fun addTotalLine(label: String, rates: FloatArray, options: DisplayOptions){
-        val line = Table()
-        line.left()
-        line.add("[accent]" + label).padRight(8f).top()
-
-        val chips = Table()
-        chips.left()
-        addChips(chips, rates, true, options)
-        line.add(chips).left()
-
-        body.add(line).padLeft(6f).padTop(4f).row()
-    }
-
-    private fun addSectorLine(label: String, rates: FloatArray, options: DisplayOptions, extra: String?){
-        val line = Table()
-        line.left()
-        line.add("[lightgray]" + label).width(70f).padRight(4f).top()
-
-        val chips = Table()
-        chips.left()
-        addChips(chips, rates, false, options)
-        line.add(chips).left()
-
-        if(extra != null){
-            line.add("[gray]" + extra).padLeft(10f).top()
-        }
-
-        body.add(line).padLeft(34f).row()
-    }
-
-    private fun addChips(table: Table, rates: FloatArray, sorted: Boolean, options: DisplayOptions){
-        val items = Vars.content.items()
-        val shown = ArrayList<Int>()
-
-        if(options.customOrder){
-            //player-defined order wins over the automatic order, including the rate sorting of totals
-            for(index in options.order){
-                if(abs(rates[index]) >= showThreshold) shown.add(index)
-            }
-        }else{
-            for(i in 0 until items.size){
-                if(abs(rates[i]) >= showThreshold) shown.add(i)
-            }
-
-            if(sorted) shown.sortByDescending { rates[it] }
-        }
-
-        if(shown.isEmpty()){
-            table.add("[lightgray]" + Core.bundle.get("sectorprod.nodata", "No production recorded")).padLeft(6f)
-            return
-        }
-
-        val perSecond = options.perSecond
-        val suffix = " " + Core.bundle.get(if(perSecond) "sectorprod.persec" else "sectorprod.perminute", if(perSecond) "/s" else "/min")
-        var count = 0
-
-        for(index in shown){
-            val item = items.get(index)
-            val value = if(perSecond) rates[index] else rates[index] * 60f
-            //per-second values need one more decimal to keep the same precision as per-minute rates
-            val text = Strings.fixed(value, if(perSecond) 3 else 1) + suffix
-            val color = if(value < 0f) Pal.remove else Color.lightGray
-
-            if(options.aligned){
-                //each value gets its own fixed-width cell, so the numbers form aligned vertical columns
-                val chip = Table()
-                chip.left()
-                chip.image(item.uiIcon).scaling(Scaling.fit).size(20f).padRight(3f)
-                chip.add(text).color(color).width(options.cellWidth - 26f).right()
-                table.add(chip).width(options.cellWidth).left()
-            }else{
-                table.image(item.uiIcon).scaling(Scaling.fit).size(20f).padRight(3f)
-                table.add(text).color(color).padRight(12f)
-            }
-
-            count++
-            if(count % options.columns == 0) table.row()
-        }
-    }
-
-    /** Localized note explaining the unit of the displayed rates. */
-    private fun noteText(perSecond: Boolean): String{
-        val unit = if(perSecond)
-            Core.bundle.get("sectorprod.unit.persec", "per second")
-        else
-            Core.bundle.get("sectorprod.unit.perminute", "per minute")
-
-        return Core.bundle.get("sectorprod.note", "Rates are shown {0}, based on each sector's last recorded stats.").replace("{0}", unit)
-    }
-
-    private fun sectorHeader(sector: Sector): Table{
+    private fun sectorHeader(sector: Sector, isCurrent: Boolean): Table{
         val t = Table()
         t.left()
         t.touchable = Touchable.enabled
@@ -564,6 +448,11 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         val icon = sector.icon()
         t.image(if(icon != null) TextureRegionDrawable(icon) else planetIcon(sector.planet)).size(24f).padRight(6f)
         t.add("[accent]" + sector.name())
+
+        if(isCurrent){
+            t.image(Icon.playSmall, Pal.accent).padLeft(8f)
+            t.add("[lightgray] " + Core.bundle.get("sectorprod.current", "Current sector")).fontScale(0.9f)
+        }
 
         if(sector.isAttacked() && SectorProductionDisplay.show(SectorProductionDisplay.Option.attacked)){
             t.image(Icon.warningSmall, Pal.remove).padLeft(8f)
@@ -603,39 +492,19 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         return Icon.planetSmall
     }
 
-    /** Where this sector currently launches its exports to. */
-    private fun destinationText(sector: Sector): String?{
-        val destination = sector.info.destination ?: return null
-        if(!destination.hasBase()) return null
-        return Iconc.rightOpen + " " + destination.name()
-    }
-
-    /** Which sectors currently launch exports to this sector. */
-    private fun sourcesText(sector: Sector, planet: Planet): String?{
-        val names = ArrayList<String>()
-        sector.info.eachImport(planet) { other -> names.add(other.name()) }
-
-        if(names.isEmpty()) return null
-
-        val shown = if(names.size > 3) names.subList(0, 3).joinToString(", ") + "..." else names.joinToString(", ")
-        return Iconc.leftOpen + " " + shown
-    }
-
     private fun currentPlanet(): Planet?{
         if(Vars.ui.planet.isShown()) return Vars.ui.planet.state.planet
         if(Vars.state.isGame()) return Vars.state.getPlanet()
         return null
     }
 
-    /** Options shared by all resource lines of one rebuild. */
-    private class DisplayOptions(
-        val perSecond: Boolean,
-        val aligned: Boolean,
-        val columns: Int,
-        val cellWidth: Float,
-        val customOrder: Boolean,
-        val order: IntArray
-    )
+    /** The sector the player is currently playing, if it is on [planet]. */
+    private fun currentSector(planet: Planet): Sector?{
+        if(!Vars.state.isGame()) return null
+
+        val sector = Vars.state.getSector() ?: return null
+        return if(sector.planet == planet && sector.isBeingPlayed()) sector else null
+    }
 
     private class Row(
         val sector: Sector,
@@ -646,6 +515,7 @@ class SectorProductionOverview : BaseDialog(Core.bundle.get("sectorprod.title", 
         val launchTotal: Float,
         val receiveTotal: Float,
         val hasLaunch: Boolean,
-        val hasReceive: Boolean
+        val hasReceive: Boolean,
+        val isCurrent: Boolean
     )
 }
