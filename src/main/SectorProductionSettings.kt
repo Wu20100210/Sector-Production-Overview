@@ -27,12 +27,8 @@ object SectorProductionSettings{
     private const val negativeAlertKey = "sectorprod-negative-alert"
     /** How often the negative-production reminder appears, in minutes. */
     private const val negativeAlertIntervalKey = "sectorprod-negative-alert-interval"
-    /** Legacy 1.8.1 position preset, kept only to migrate existing settings. */
-    private const val legacyNegativeAlertPositionKey = "sectorprod-negative-alert-position"
-    /** Horizontal position of the negative-production reminder, in percent from the left. */
-    private const val negativeAlertXKey = "sectorprod-negative-alert-x"
-    /** Vertical position of the negative-production reminder, in percent from the top. */
-    private const val negativeAlertYKey = "sectorprod-negative-alert-y"
+    /** Where the negative-production reminder appears on screen: 0 top, 1 center, 2 bottom. */
+    private const val negativeAlertPositionKey = "sectorprod-negative-alert-position"
 
     private var installed = false
 
@@ -60,24 +56,7 @@ object SectorProductionSettings{
 
     fun negativeAlertMinutes(): Int = Core.settings.getInt(negativeAlertIntervalKey, 1).coerceIn(1, 60)
 
-    fun negativeAlertX(): Int{
-        if(Core.settings.has(negativeAlertXKey)){
-            return Core.settings.getInt(negativeAlertXKey, 50).coerceIn(0, 100)
-        }
-        return 50
-    }
-
-    fun negativeAlertY(): Int{
-        if(Core.settings.has(negativeAlertYKey)){
-            return Core.settings.getInt(negativeAlertYKey, 8).coerceIn(0, 100)
-        }
-        //migrate 1.8.1's top/center/bottom presets to a matching screen position
-        return when(Core.settings.getInt(legacyNegativeAlertPositionKey, 0)){
-            1 -> 50
-            2 -> 92
-            else -> 8
-        }
-    }
+    fun negativeAlertPosition(): Int = Core.settings.getInt(negativeAlertPositionKey, 0).coerceIn(0, 2)
 
     /** Adds the mod's settings page. The overview reads these values whenever it is rebuilt. */
     fun install(){
@@ -96,11 +75,12 @@ object SectorProductionSettings{
             table.sliderPref(negativeAlertIntervalKey, 1, 1, 10, 1) { minutes ->
                 Core.bundle.format("sectorprod.minutes", minutes)
             }
-            table.sliderPref(negativeAlertXKey, negativeAlertX(), 0, 100, 1) { x ->
-                Core.bundle.format("sectorprod.percent", x)
-            }
-            table.sliderPref(negativeAlertYKey, negativeAlertY(), 0, 100, 1) { y ->
-                Core.bundle.format("sectorprod.percent", y)
+            table.sliderPref(negativeAlertPositionKey, 0, 0, 2, 1) { position ->
+                when(position){
+                    1 -> Core.bundle.get("sectorprod.position.center", "Center")
+                    2 -> Core.bundle.get("sectorprod.position.bottom", "Bottom")
+                    else -> Core.bundle.get("sectorprod.position.top", "Top")
+                }
             }
 
             table.checkPref(updateCheckKey, true)

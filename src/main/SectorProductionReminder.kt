@@ -2,16 +2,12 @@ package main
 
 import arc.Core
 import arc.Events
-import arc.scene.actions.Actions
-import arc.scene.event.Touchable
-import arc.scene.ui.layout.Scl
-import arc.scene.ui.layout.Table
+import arc.util.Align
 import arc.util.Time
 import mindustry.Vars
 import mindustry.game.EventType.Trigger
 import mindustry.type.Item
 import mindustry.type.Sector
-import mindustry.ui.Styles
 
 /**
  * Warns the player when the sector they are playing has negative resource production.
@@ -22,14 +18,12 @@ import mindustry.ui.Styles
  */
 object SectorProductionReminder{
 
-    /** Stable scene name, so every new reminder replaces any older one instead of stacking. */
-    private const val notificationName = "sectorprod-negative-alert"
+    /** One popup id, so a new reminder replaces the previous one instead of stacking on it. */
+    private const val notificationId = "sectorprod-negative-alert"
 
     private var installed = false
     private var watchedSector: Sector? = null
     private var elapsed = 0f
-    /** The reminder currently on screen, so a new one can replace it. */
-    private var popup: Table? = null
     /** Guards against duplicate calls from repeated update listeners in the same moment. */
     private var hasNotified = false
     private var lastNotifyAt = 0L
@@ -101,42 +95,16 @@ object SectorProductionReminder{
             shown + suffix
         )
 
-        //remove the previous reminder (including one left by a duplicate listener), then place the new one
-        popup?.remove()
-        popup = null
-        Core.scene.find(notificationName)?.remove()
-
-        val screenWidth = Core.graphics.getWidth() / Scl.scl(1f)
-        val screenHeight = Core.graphics.getHeight() / Scl.scl(1f)
-
-        val overlay = Table()
-        overlay.name = notificationName
-        overlay.setFillParent(true)
-        overlay.touchable = Touchable.disabled
-        overlay.update {
-            if(Vars.state.isMenu()){
-                overlay.remove()
-                if(popup === overlay) popup = null
-            }
+        //a stable id also makes the game replace any older reminder still on screen
+        val position = SectorProductionSettings.negativeAlertPosition()
+        val align = when(position){
+            1 -> Align.center
+            2 -> Align.bottom
+            else -> Align.top
         }
+        val topPad = if(position == 0) 90 else 0
+        val bottomPad = if(position == 2) 90 else 0
 
-        val panel = Table(Styles.black3)
-        panel.margin(6f)
-        panel.touchable = Touchable.disabled
-        panel.add(text).style(Styles.outlineLabel).wrap().maxWidth((screenWidth - 32f).coerceAtLeast(160f))
-        panel.pack()
-
-        val xPercent = SectorProductionSettings.negativeAlertX()
-        val yPercent = SectorProductionSettings.negativeAlertY()
-        val left = (screenWidth * xPercent / 100f - panel.width / 2f)
-            .coerceIn(8f, (screenWidth - panel.width - 8f).coerceAtLeast(8f))
-        val top = (screenHeight * yPercent / 100f - panel.height / 2f)
-            .coerceIn(8f, (screenHeight - panel.height - 8f).coerceAtLeast(8f))
-
-        //the cell places the panel at the configured top-left position; the overlay itself fills the screen
-        overlay.add(panel).left().top().padLeft(left).padTop(top)
-        overlay.actions(Actions.delay(6f), Actions.remove())
-        Core.scene.add(overlay)
-        popup = overlay
+        Vars.ui.showInfoPopup(text, notificationId, 6f, align, topPad, 0, bottomPad, 0)
     }
 }
