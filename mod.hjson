@@ -16,5 +16,8 @@ description: "在战役星球地图上添加「产量总览」按钮，在一个
 #the mod version
 version: 1.9
 
+
+
+
 #the minimum game build required to run this mod
 minGameVersion: 160
