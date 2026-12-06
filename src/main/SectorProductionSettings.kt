@@ -15,6 +15,8 @@ object SectorProductionSettings{
     private const val perSecondKey = "sectorprod-units-per-second"
     /** When true, resource values use fixed-width columns so they line up vertically. */
     private const val alignColumnsKey = "sectorprod-align-columns"
+    /** When true, the game keeps the device screen awake while it is running. */
+    private const val keepAwakeKey = "sectorprod-keep-awake"
     /** When true, the mod checks for a newer release on startup. */
     private const val updateCheckKey = "sectorprod-update-check"
     /** When true, update checks and downloads go through a GitHub mirror. */
@@ -35,6 +37,8 @@ object SectorProductionSettings{
     fun perSecond(): Boolean = Core.settings.getBool(perSecondKey, false)
 
     fun alignColumns(): Boolean = Core.settings.getBool(alignColumnsKey, false)
+
+    fun keepAwake(): Boolean = Core.settings.getBool(keepAwakeKey, true)
 
     fun updateCheck(): Boolean = Core.settings.getBool(updateCheckKey, true)
 
@@ -69,6 +73,7 @@ object SectorProductionSettings{
         ) { table: SettingsTable ->
             table.checkPref(perSecondKey, false)
             table.checkPref(alignColumnsKey, false)
+            table.checkPref(keepAwakeKey, true)
 
             //negative-production reminder
             table.checkPref(negativeAlertKey, true)

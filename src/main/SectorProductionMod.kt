@@ -16,6 +16,7 @@ class SectorProductionMod : Mod(){
             SectorProductionZoom.apply()
             SectorProductionZoom.installSpeed()
             SectorProductionSettings.install()
+            SectorProductionScreenWake.install()
             SectorProductionUi.install()
             SectorProductionSectorStats.install()
             SectorProductionReminder.install()
