@@ -27,6 +27,8 @@ object SectorProductionSettings{
     private const val negativeAlertKey = "sectorprod-negative-alert"
     /** How often the negative-production reminder appears, in minutes. */
     private const val negativeAlertIntervalKey = "sectorprod-negative-alert-interval"
+    /** Where the negative-production reminder appears on screen: 0 top, 1 center, 2 bottom. */
+    private const val negativeAlertPositionKey = "sectorprod-negative-alert-position"
 
     private var installed = false
 
@@ -54,6 +56,8 @@ object SectorProductionSettings{
 
     fun negativeAlertMinutes(): Int = Core.settings.getInt(negativeAlertIntervalKey, 1).coerceIn(1, 60)
 
+    fun negativeAlertPosition(): Int = Core.settings.getInt(negativeAlertPositionKey, 0).coerceIn(0, 2)
+
     /** Adds the mod's settings page. The overview reads these values whenever it is rebuilt. */
     fun install(){
         if(installed) return
@@ -70,6 +74,13 @@ object SectorProductionSettings{
             table.checkPref(negativeAlertKey, true)
             table.sliderPref(negativeAlertIntervalKey, 1, 1, 10, 1) { minutes ->
                 Core.bundle.format("sectorprod.minutes", minutes)
+            }
+            table.sliderPref(negativeAlertPositionKey, 0, 0, 2, 1) { position ->
+                when(position){
+                    1 -> Core.bundle.get("sectorprod.position.center", "Center")
+                    2 -> Core.bundle.get("sectorprod.position.bottom", "Bottom")
+                    else -> Core.bundle.get("sectorprod.position.top", "Top")
+                }
             }
 
             table.checkPref(updateCheckKey, true)

@@ -2,6 +2,7 @@ package main
 
 import arc.Core
 import arc.Events
+import arc.util.Align
 import arc.util.Time
 import mindustry.Vars
 import mindustry.game.EventType.Trigger
@@ -17,9 +18,15 @@ import mindustry.type.Sector
  */
 object SectorProductionReminder{
 
+    /** One popup id, so a new reminder replaces the previous one instead of stacking on it. */
+    private const val notificationId = "sectorprod-negative-alert"
+
     private var installed = false
     private var watchedSector: Sector? = null
     private var elapsed = 0f
+    /** Guards against duplicate calls from repeated update listeners in the same moment. */
+    private var hasNotified = false
+    private var lastNotifyAt = 0L
 
     fun install(){
         if(installed) return
@@ -71,6 +78,12 @@ object SectorProductionReminder{
     }
 
     private fun notify(sector: Sector, negative: ArrayList<Pair<Item, Float>>){
+        //never show two copies of the same reminder at once
+        val now = Time.nanos()
+        if(hasNotified && now - lastNotifyAt < 1000000000L) return
+        hasNotified = true
+        lastNotifyAt = now
+
         val perSecond = SectorProductionSettings.perSecond()
         val shown = negative.take(4).joinToString("  ") { (item, mean) ->
             "[red]" + item.localizedName + "[] " + SectorProductionStats.formatRate(mean, perSecond)
@@ -82,6 +95,16 @@ object SectorProductionReminder{
             shown + suffix
         )
 
-        Vars.ui.showInfoToast(text, 6f)
+        //a stable id also makes the game replace any older reminder still on screen
+        val position = SectorProductionSettings.negativeAlertPosition()
+        val align = when(position){
+            1 -> Align.center
+            2 -> Align.bottom
+            else -> Align.top
+        }
+        val topPad = if(position == 0) 90 else 0
+        val bottomPad = if(position == 2) 90 else 0
+
+        Vars.ui.showInfoPopup(text, notificationId, 6f, align, topPad, 0, bottomPad, 0)
     }
 }
